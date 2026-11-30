@@ -4,10 +4,10 @@ import { api } from "../../convex/_generated/api";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { useKey } from "../session";
 import { AREAS, areaLabel } from "../lib/areas";
-import { addDays, localDate } from "../lib/dates";
+import { addDays, localDate, shortDate } from "../lib/dates";
 import TaskRow from "../components/TaskRow";
 import Icon from "../components/Icon";
-import PageHeader, { Status } from "../components/PageHeader";
+import PageHeader, { makeTabs, Status } from "../components/PageHeader";
 
 type Bucket = { id: string; label: string; test: (t: Doc<"tasks">, today: string) => boolean };
 
@@ -24,6 +24,8 @@ export default function TasksPage({ area, setArea }: { area: string; setArea: (a
   const key = useKey();
   const tasks = useQuery(api.app.tasks, { key });
   const [when, setWhen] = useState("all");
+  const [view, setView] = useState<"open" | "done">("open");
+  const done = useQuery(api.app.completed, view === "done" ? { key } : "skip");
   const today = localDate();
 
   if (tasks === undefined) {
@@ -46,6 +48,14 @@ export default function TasksPage({ area, setArea }: { area: string; setArea: (a
       <PageHeader
         title={area === "all" ? "Tasks" : areaLabel(area)}
         status={overdue ? <Status tone="warn">{overdue} overdue</Status> : <Status tone="good">On track</Status>}
+        tabs={makeTabs(
+          [
+            { id: "open", label: "Open", count: tasks.filter((t) => area === "all" || t.area === area).length },
+            { id: "done", label: "Completed" },
+          ],
+          view,
+          (id) => setView(id as "open" | "done"),
+        )}
       />
 
       <div className="filter-bar">
@@ -61,6 +71,7 @@ export default function TasksPage({ area, setArea }: { area: string; setArea: (a
           </select>
           <Icon name="chevron" size={14} className="select-chevron" />
         </label>
+        {view === "open" && (
         <label className="select">
           <span>Due</span>
           <select value={when} onChange={(e) => setWhen(e.target.value)}>
@@ -73,8 +84,13 @@ export default function TasksPage({ area, setArea }: { area: string; setArea: (a
           </select>
           <Icon name="chevron" size={14} className="select-chevron" />
         </label>
-        <span className="filter-count">{shown.length} shown</span>
+        )}
+        {view === "open" && <span className="filter-count">{shown.length} shown</span>}
       </div>
+
+      {view === "done" && <CompletedList tasks={done} area={area} today={today} />}
+      {view === "open" && (
+      <>
 
       {shown.length === 0 && (
         <section className="card empty-card">
@@ -103,7 +119,43 @@ export default function TasksPage({ area, setArea }: { area: string; setArea: (a
           </section>
         );
       })}
+      </>
+      )}
     </div>
+  );
+}
+
+function CompletedList({ tasks, area, today }: { tasks: Doc<"tasks">[] | undefined; area: string; today: string }) {
+  if (tasks === undefined) return <p className="loading">Loading completed tasks...</p>;
+  const shown = tasks.filter((t) => area === "all" || t.area === area);
+  if (!shown.length) {
+    return (
+      <section className="card empty-card">
+        <p className="muted">Nothing completed yet{area === "all" ? "" : " in this area"}. Check something off and it shows up here.</p>
+      </section>
+    );
+  }
+  const days = [...new Set(shown.map((t) => t.completed_on!))];
+  const label = (d: string) => (d === today ? "Today" : d === addDays(today, -1) ? "Yesterday" : shortDate(d));
+  return (
+    <>
+      {days.map((d) => {
+        const list = shown.filter((t) => t.completed_on === d);
+        return (
+          <section key={d} className="card card-flush group">
+            <div className="card-head">
+              <h2 className="card-title">{label(d)}</h2>
+              <span className="card-meta">{list.length}</span>
+            </div>
+            <ul className="rows">
+              {list.map((t) => (
+                <TaskRow key={t._id} task={{ id: t._id, title: t.title, area: t.area, done: true }} showDue={false} />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </>
   );
 }
 

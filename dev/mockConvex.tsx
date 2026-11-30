@@ -50,6 +50,8 @@ function run(name: string, args: any): any {
         tomorrow_planned: false,
       };
     }
+    case "app:completed":
+      return [...s.done].reverse();
     case "app:tasks":
       return s.tasks;
     case "app:lists":

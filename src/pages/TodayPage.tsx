@@ -341,6 +341,9 @@ function DayCalendar({ date }: { date: string }) {
   const time = (iso: string) =>
     new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
 
+  // Only worth a card when a calendar actually has something on it
+  if (events !== null && events.length === 0) return null;
+
   return (
     <section className="card card-flush">
       <div className="card-head">

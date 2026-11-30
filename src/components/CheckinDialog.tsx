@@ -53,7 +53,7 @@ export function summarize(a: Answers): string {
   if (a.bb) lines.push(`Beyond Belief work: ${mins(a.bb)}${a.bbNote.trim() ? ` for ${a.bbNote.trim()}` : ""}.`);
   else if (a.bb === 0) lines.push("No extra Beyond Belief work beyond the usual prospecting.");
   else if (a.bbNote.trim()) lines.push(`Beyond Belief work to fit in: ${a.bbNote.trim()}.`);
-  if (a.meetings.trim()) lines.push(`Meetings not on the calendar: ${a.meetings.trim()}.`);
+  if (a.meetings.trim()) lines.push(`Meetings: ${a.meetings.trim()}.`);
   if (a.interview === true)
     lines.push(`Interview${a.interviewTime ? ` at ${twelve(a.interviewTime)}` : ""}${a.interviewNote.trim() ? ` (${a.interviewNote.trim()})` : ""}.`);
   if (a.interview === false) lines.push("No interviews.");
@@ -190,16 +190,12 @@ export default function CheckinDialog({
     },
     {
       title: `What meetings do you have ${dayWord}?`,
-      hint: "Anything already on your calendar is included. Add what isn't.",
+      hint: events?.length ? "These are already on your calendar. Add anything that isn't." : "List them with times and they become fixed blocks.",
       body: (
         <>
+          {!!events?.length && (
           <div className="checkin-events">
-            {events === null ? (
-              <p className="muted small">Checking your calendars...</p>
-            ) : events.length === 0 ? (
-              <p className="muted small">Nothing on your connected calendars.</p>
-            ) : (
-              events.map((e, i) => (
+            {events.map((e, i) => (
                 <div key={i} className="checkin-event">
                   <span className="muted">
                     {e.allDay
@@ -208,10 +204,10 @@ export default function CheckinDialog({
                   </span>
                   <span>{e.title}</span>
                 </div>
-              ))
-            )}
+              ))}
           </div>
-          <textarea rows={2} placeholder="e.g. Client call at 2, design review at 3:30" value={a.meetings} onChange={(e) => set("meetings", e.target.value)} />
+          )}
+          <textarea rows={2} placeholder="e.g. BentoBox sync at 11, client call at 2, design review at 3:30" value={a.meetings} onChange={(e) => set("meetings", e.target.value)} />
         </>
       ),
     },

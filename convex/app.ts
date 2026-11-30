@@ -85,6 +85,19 @@ export const tasks = query({
   },
 });
 
+/** Recently completed tasks, newest first. */
+export const completed = query({
+  args: { key },
+  handler: async (ctx, args) => {
+    assertKey(args.key);
+    return ctx.db
+      .query("tasks")
+      .withIndex("by_completed", (q) => q.gt("completed_on", ""))
+      .order("desc")
+      .take(300);
+  },
+});
+
 export const lists = query({
   args: { key },
   handler: async (ctx, args) => {

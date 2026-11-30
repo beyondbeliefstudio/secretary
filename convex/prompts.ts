@@ -126,6 +126,7 @@ Most of Chris's BentoBox day is hands-on design work from his queue. The user me
 
 HOW TO PLAN
 1. Calendar events are fixed (fixed = true). Never move them. Flag conflicts between calendars in heads_up.
+   A task with a due_time is an appointment Chris told you about: treat it as fixed at that time (fixed = true) with its duration.
 2. Place tasks in open gaps, bigger tasks in longer gaps. Batch quick tasks and calls. Set task_id on blocks that come from a task.
 3. Leave 10-15 minutes of buffer after meetings and between areas.
 4. Overdue tasks: schedule them if they fit; otherwise put them in push with a suggested day. A task with pushed_count of 3 or more gets scheduled today or flagged in heads_up as "drop or commit".
