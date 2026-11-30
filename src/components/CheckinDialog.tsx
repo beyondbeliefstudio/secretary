@@ -8,6 +8,8 @@ import Icon from "./Icon";
 export type Answers = {
   bento: number | null;
   bentoNote: string;
+  bb: number | null; // Beyond Belief minutes, 0 = none
+  bbNote: string;
   meetings: string;
   interview: boolean | null;
   interviewTime: string;
@@ -23,6 +25,8 @@ export type Answers = {
 const EMPTY: Answers = {
   bento: null,
   bentoNote: "",
+  bb: null,
+  bbNote: "",
   meetings: "",
   interview: null,
   interviewTime: "",
@@ -46,6 +50,9 @@ export function summarize(a: Answers): string {
   const lines: string[] = [];
   if (a.bento !== null) lines.push(`BentoBox work: about ${a.bento} hour${a.bento === 1 ? "" : "s"}.${a.bentoNote.trim() ? ` On the plate: ${a.bentoNote.trim()}.` : ""}`);
   else if (a.bentoNote.trim()) lines.push(`BentoBox work on the plate: ${a.bentoNote.trim()}.`);
+  if (a.bb) lines.push(`Beyond Belief work: ${mins(a.bb)}${a.bbNote.trim() ? ` for ${a.bbNote.trim()}` : ""}.`);
+  else if (a.bb === 0) lines.push("No extra Beyond Belief work beyond the usual prospecting.");
+  else if (a.bbNote.trim()) lines.push(`Beyond Belief work to fit in: ${a.bbNote.trim()}.`);
   if (a.meetings.trim()) lines.push(`Meetings not on the calendar: ${a.meetings.trim()}.`);
   if (a.interview === true)
     lines.push(`Interview${a.interviewTime ? ` at ${twelve(a.interviewTime)}` : ""}${a.interviewNote.trim() ? ` (${a.interviewNote.trim()})` : ""}.`);
@@ -104,7 +111,7 @@ export default function CheckinDialog({
   const key = useKey();
   const runMorning = useAction(api.app.runMorning);
   const fetchEvents = useAction(api.app.events);
-  const [a, setA] = useState<Answers>(initial ?? EMPTY);
+  const [a, setA] = useState<Answers>({ ...EMPTY, ...(initial ?? {}) });
   const [step, setStep] = useState(0);
   const [events, setEvents] = useState<CalEvent[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -158,6 +165,26 @@ export default function CheckinDialog({
             onChange={(v) => set("bento", v)}
           />
           <textarea rows={2} placeholder="What's on your plate? (optional)" value={a.bentoNote} onChange={(e) => set("bentoNote", e.target.value)} />
+        </>
+      ),
+    },
+    {
+      title: `Any Beyond Belief work ${dayWord}?`,
+      hint: "Gets its own block on top of your usual prospecting hour.",
+      body: (
+        <>
+          <Choices
+            options={[
+              { value: 0, label: "None" },
+              { value: 30, label: "30 min" },
+              { value: 60, label: "1 hour" },
+              { value: 120, label: "2 hours" },
+              { value: 180, label: "3 hours" },
+            ]}
+            value={a.bb}
+            onChange={(v) => set("bb", v)}
+          />
+          <textarea rows={2} placeholder="What needs doing? e.g. Lambo's homepage revisions" value={a.bbNote} onChange={(e) => set("bbNote", e.target.value)} />
         </>
       ),
     },

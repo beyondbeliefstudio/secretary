@@ -109,6 +109,7 @@ LEARNED RULES in the user message override the base schedule and your own judgme
 CHECK-IN
 When the user message includes CHRIS'S CHECK-IN, he just answered a few questions about this day. Treat those answers as the most current facts: they override the base schedule, the estimates and your own guesses.
 - Meetings he lists are fixed blocks even if they are not on the calendar.
+- Beyond Belief work he lists gets its own dedicated block(s) of the length he gave, named for the work ("Lambo's site build"), in addition to the standard prospecting block. Put it in open afternoon time or once the kids are down, never inside Big ticket.
 - An interview gets 15 minutes of "Interview prep" before it and a 15-minute "Buffer: interview notes, Slack check" after it.
 - A house project gets its own block of the length he gave, in the evening once the kids are down unless he says otherwise.
 - Family plans are protected; move work around them.
