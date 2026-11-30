@@ -144,6 +144,7 @@ export const savePlan = internalMutation({
     bento_confirmed: v.optional(v.boolean()),
     recap: v.optional(v.string()),
     weekly: v.optional(v.string()),
+    checkin: v.optional(v.string()),
   },
   handler: async (ctx, a) => {
     const updated_at = new Date().toISOString();

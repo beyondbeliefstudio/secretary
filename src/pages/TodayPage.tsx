@@ -3,15 +3,17 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { useKey } from "../session";
-import { friendlyError } from "../lib/errors";
 import { addDays, clock, localDate, longDate, meridiem, nowMinutes, toMin } from "../lib/dates";
 import { areaClass } from "../lib/areas";
 import type { Block, Plan } from "../lib/types";
 import Timeline from "../components/Timeline";
+import Agenda from "../components/Agenda";
+import { useNarrow } from "../lib/useNarrow";
 import TaskRow from "../components/TaskRow";
 import Icon from "../components/Icon";
 import PageHeader, { makeTabs, Status } from "../components/PageHeader";
 import { AreaTag } from "../components/Tag";
+import CheckinDialog, { type Answers } from "../components/CheckinDialog";
 
 function useNow() {
   const [now, setNow] = useState(nowMinutes);
@@ -39,23 +41,14 @@ export default function TodayPage({
   const data = useQuery(api.app.today, { key, date });
   const complete = useMutation(api.app.complete);
   const reopen = useMutation(api.app.reopen);
-  const runMorning = useAction(api.app.runMorning);
-  const [building, setBuilding] = useState(false);
-  const [buildError, setBuildError] = useState("");
+  const [checkin, setCheckin] = useState(false);
+  const narrow = useNarrow();
+  const building = false;
+  const buildError = "";
 
   const plan = (data?.plan ?? null) as Plan | null;
-
-  const build = async () => {
-    setBuilding(true);
-    setBuildError("");
-    try {
-      await runMorning(isToday ? { key } : { key, date });
-    } catch (e) {
-      setBuildError(friendlyError(e, "The plan didn't build."));
-    } finally {
-      setBuilding(false);
-    }
-  };
+  const saved = data?.checkin ? ((JSON.parse(data.checkin) as { answers?: Answers }).answers ?? null) : null;
+  const build = () => setCheckin(true);
 
   const header = (
     <PageHeader
@@ -68,7 +61,7 @@ export default function TodayPage({
         )
       }
       actions={
-        <button className={`btn ${plan ? "" : "btn-primary"}`} onClick={() => void build()} disabled={building || data === undefined}>
+        <button className={`btn ${plan ? "" : "btn-primary"}`} onClick={build} disabled={building || data === undefined}>
           <Icon name="bolt" size={15} />
           {building ? "Planning..." : plan ? "Rebuild plan" : isToday ? "Plan today" : "Plan tomorrow"}
         </button>
@@ -103,6 +96,15 @@ export default function TodayPage({
 
   return (
     <div className="page">
+      {checkin && (
+        <CheckinDialog
+          date={date}
+          dayWord={which}
+          initial={saved}
+          onClose={() => setCheckin(false)}
+          onDone={() => setCheckin(false)}
+        />
+      )}
       {header}
       {buildError && <p className="error page-error">{buildError}</p>}
       {plan?.greeting && <p className="page-lede">{plan.greeting}</p>}
@@ -125,22 +127,46 @@ export default function TodayPage({
 
       {plan ? (
         <div className="split">
-          <section className="card card-flush" aria-labelledby="plan-h">
-            <div className="card-head">
+          <section className={narrow ? "plan-mobile" : "card card-flush"} aria-labelledby="plan-h">
+            <div className={narrow ? "sr-only" : "card-head"}>
               <h2 className="card-title" id="plan-h">
                 {isToday ? "Plan" : "Tomorrow's plan"}
               </h2>
               <span className="card-meta">{plan.blocks.length} blocks</span>
             </div>
-            <Timeline
-              blocks={plan.blocks}
-              now={isToday ? now : -1}
-              taskState={(id) => (doneIds.has(id) ? "done" : openIds.has(id) ? "open" : "unknown")}
-              onToggleTask={toggle}
-            />
+            {narrow ? (
+              <Agenda
+                blocks={plan.blocks}
+                now={isToday ? now : -1}
+                taskState={(id) => (doneIds.has(id) ? "done" : openIds.has(id) ? "open" : "unknown")}
+                onToggleTask={toggle}
+              />
+            ) : (
+              <Timeline
+                blocks={plan.blocks}
+                now={isToday ? now : -1}
+                taskState={(id) => (doneIds.has(id) ? "done" : openIds.has(id) ? "open" : "unknown")}
+                onToggleTask={toggle}
+              />
+            )}
           </section>
 
           <aside className="side-col">
+            {data.checkin && (
+              <section className="card">
+                <div className="card-row">
+                  <h2 className="card-title">Your check-in</h2>
+                  <button className="btn btn-small" onClick={build}>
+                    Edit and replan
+                  </button>
+                </div>
+                <ul className="checkin-summary">
+                  {((JSON.parse(data.checkin) as { summary?: string }).summary ?? "").split("\n").filter(Boolean).map((l, i) => (
+                    <li key={i}>{l}</li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {plan.top3.length > 0 && (
               <section className="card">
                 <h2 className="card-title">{isToday ? "Today is a win if" : "Tomorrow is a win if"}</h2>
@@ -219,7 +245,7 @@ export default function TodayPage({
                   ? "It builds itself at 6:15 a.m. from your calendars, tasks and standard day. You can build it now."
                   : "Build it now and it will be waiting at your 6:30 check-in. You can still change it with a quick note."}
               </p>
-              <button className="btn btn-primary" onClick={() => void build()} disabled={building}>
+              <button className="btn btn-primary" onClick={build} disabled={building}>
                 <Icon name="bolt" size={15} />
                 {building ? "Planning..." : isToday ? "Plan today" : "Plan tomorrow"}
               </button>

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { useAction } from "convex/react";
+import { useAction, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { useKey } from "../session";
 import { friendlyError } from "../lib/errors";
 import Icon from "./Icon";
+import { localDate } from "../lib/dates";
 
 // Browser dictation (Chrome, Edge and Safari expose it under a prefixed name)
 type Recognition = {
@@ -28,7 +29,18 @@ const HINTS = [
   "Every Monday, do outreach",
 ];
 
-/** The always-there capture pill. Works exactly like the Action button. */
+const KINDS = [
+  { id: "auto", label: "Auto", placeholder: "" },
+  { id: "task", label: "Task", placeholder: "What needs doing?" },
+  { id: "reminder", label: "Reminder", placeholder: "Remind me to... (and when)" },
+  { id: "note", label: "Note", placeholder: "What should I remember?" },
+  { id: "list", label: "List", placeholder: "What goes on the list?" },
+  { id: "event", label: "Event", placeholder: "What and when?" },
+  { id: "done", label: "Done", placeholder: "What did you finish?" },
+] as const;
+type Kind = (typeof KINDS)[number]["id"];
+
+/** The always-there capture box. Works exactly like the Action button, with an optional type. */
 export default function Compose() {
   const key = useKey();
   const send = useAction(api.app.send);
@@ -37,7 +49,12 @@ export default function Compose() {
   const [listening, setListening] = useState(false);
   const [hint, setHint] = useState(0);
   const [reply, setReply] = useState<{ text: string; error?: boolean } | null>(null);
+  const [kind, setKind] = useState<Kind>("auto");
+  const [list, setList] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+  const counts = useQuery(api.app.counts, { key, date: localDate() });
   const ref = useRef<HTMLTextAreaElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   const rec = useRef<Recognition | null>(null);
 
   useEffect(() => {
@@ -57,9 +74,16 @@ export default function Compose() {
     setBusy(true);
     setReply(null);
     try {
-      const message = await send({ key, text: note });
+      const message = await send({
+        key,
+        text: note,
+        ...(kind !== "auto" ? { kind } : {}),
+        ...(kind === "list" && list ? { list } : {}),
+      });
       setReply({ text: message });
       setText("");
+      setKind("auto");
+      setList(null);
     } catch (e) {
       setReply({ text: friendlyError(e, "Couldn't send that."), error: true });
     } finally {
@@ -94,9 +118,78 @@ export default function Compose() {
     r.start();
   };
 
+  const showKinds = focused || kind !== "auto";
+  const placeholder = listening ? "Listening..." : KINDS.find((k) => k.id === kind)!.placeholder || HINTS[hint];
+  // Chips use onMouseDown preventDefault so tapping them doesn't blur the text box
+  const keep = (e: React.MouseEvent) => e.preventDefault();
+
   return (
-    <div className="compose-wrap">
-      {reply && (
+    <div
+      className="compose-wrap"
+      ref={wrap}
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => {
+        if (!wrap.current?.contains(e.relatedTarget as Node)) setFocused(false);
+      }}
+    >
+      <div className="compose-pop">
+        {showKinds && (
+          <div className="compose-kinds">
+            <div className="kind-row" role="radiogroup" aria-label="What is this?">
+              {KINDS.map((k) => (
+                <button
+                  key={k.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={kind === k.id}
+                  className={`kind${kind === k.id ? " is-on" : ""}`}
+                  onMouseDown={keep}
+                  onClick={() => {
+                    setKind(k.id);
+                    if (k.id !== "list") setList(null);
+                    ref.current?.focus();
+                  }}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+            {kind === "list" && (
+              <div className="kind-row" role="radiogroup" aria-label="Which list?">
+                {(counts?.lists ?? []).map((l) => (
+                  <button
+                    key={l.name}
+                    type="button"
+                    role="radio"
+                    aria-checked={list === l.name}
+                    className={`kind kind-list${list === l.name ? " is-on" : ""}`}
+                    onMouseDown={keep}
+                    onClick={() => {
+                      setList(l.name);
+                      ref.current?.focus();
+                    }}
+                  >
+                    {l.name}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={list === null}
+                  className={`kind kind-list${list === null ? " is-on" : ""}`}
+                  onMouseDown={keep}
+                  onClick={() => {
+                    setList(null);
+                    ref.current?.focus();
+                  }}
+                >
+                  New or let Claude pick
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        {reply && (
         <p className={`compose-reply${reply.error ? " is-error" : ""}`} role="status">
           {!reply.error && <Icon name="check" size={16} />}
           {reply.text}
@@ -105,6 +198,7 @@ export default function Compose() {
           </button>
         </p>
       )}
+      </div>
       <form
         className={`compose${busy ? " is-busy" : ""}${listening ? " is-listening" : ""}`}
         onSubmit={(e) => {
@@ -123,6 +217,12 @@ export default function Compose() {
             <Icon name="mic" />
           </button>
         )}
+        {kind !== "auto" && (
+          <span className="kind-badge">
+            {KINDS.find((k) => k.id === kind)!.label}
+            {kind === "list" && list ? `: ${list}` : ""}
+          </span>
+        )}
         <label className="sr-only" htmlFor="compose">
           Tell your secretary something
         </label>
@@ -131,7 +231,7 @@ export default function Compose() {
           ref={ref}
           rows={1}
           value={text}
-          placeholder={listening ? "Listening..." : HINTS[hint]}
+          placeholder={placeholder}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {

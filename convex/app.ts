@@ -36,6 +36,7 @@ export const today = query({
       recap: plan?.recap ?? null,
       weekly: plan?.weekly ?? null,
       updated_at: plan?.updated_at ?? null,
+      checkin: plan?.checkin ?? null,
       due,
       done: done.map((t) => ({ id: t._id, title: t.title, area: t.area })),
     };
@@ -226,19 +227,24 @@ export const removeName = mutation({
 
 /** The message box: works exactly like the Action button. */
 export const send = action({
-  args: { key, text: v.string() },
-  handler: async (ctx, args): Promise<string> => {
-    assertKey(args.key);
-    return ctx.runAction(internal.inbox.handleNote, { note: args.text, source: "web" });
+  args: { key, text: v.string(), kind: v.optional(v.string()), list: v.optional(v.string()) },
+  handler: async (ctx, { key: k, text, kind, list }): Promise<string> => {
+    assertKey(k);
+    return ctx.runAction(internal.inbox.handleNote, {
+      note: text,
+      source: "web",
+      ...(kind ? { kind } : {}),
+      ...(list ? { list } : {}),
+    });
   },
 });
 
 /** Builds or rebuilds the plan for a day (today by default). */
 export const runMorning = action({
-  args: { key, date: v.optional(v.string()) },
-  handler: async (ctx, args): Promise<void> => {
-    assertKey(args.key);
-    await ctx.runAction(internal.planner.build, args.date ? { date: args.date } : {});
+  args: { key, date: v.optional(v.string()), checkin: v.optional(v.string()), bento_hours: v.optional(v.number()) },
+  handler: async (ctx, { key: k, ...rest }): Promise<void> => {
+    assertKey(k);
+    await ctx.runAction(internal.planner.build, rest);
   },
 });
 

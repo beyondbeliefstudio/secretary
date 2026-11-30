@@ -20,9 +20,11 @@ type Item = {
   [key: string]: unknown;
 };
 
+const KINDS = ["task", "reminder", "note", "list", "event", "done"];
+
 export const handleNote = internalAction({
-  args: { note: v.string(), source: v.string() },
-  handler: async (ctx, { note, source }): Promise<string> => {
+  args: { note: v.string(), source: v.string(), kind: v.optional(v.string()), list: v.optional(v.string()) },
+  handler: async (ctx, { note, source, kind, list }): Promise<string> => {
     const now = nyNow();
     const captureId = await ctx.runMutation(internal.data.logCapture, {
       note,
@@ -38,6 +40,9 @@ export const handleNote = internalAction({
       `OPEN TASKS: ${JSON.stringify(c.open_tasks)}`,
       `OPEN LIST ITEMS: ${JSON.stringify(c.open_list_items)}`,
       `ACTIVE RULES: ${JSON.stringify(c.rules)}`,
+      ...(kind && KINDS.includes(kind)
+        ? ["", `CHRIS PICKED THE TYPE: ${kind}${kind === "list" && list ? `\nLIST: ${list}` : ""}`]
+        : []),
       "",
       "NOTE:",
       note,

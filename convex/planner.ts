@@ -8,13 +8,16 @@ import { addDays, dayName, nyNow } from "./lib";
 import { PLAN_SCHEMA, PLANNER_SYSTEM, REVISING } from "./prompts";
 
 /** Builds (or rebuilds) the plan for one day. */
-async function buildPlan(ctx: ActionCtx, date: string): Promise<void> {
+async function buildPlan(ctx: ActionCtx, date: string, checkin?: string, bentoOverride?: number): Promise<void> {
   const now = nyNow();
   const existing = await ctx.runQuery(internal.data.getPlan, { date });
   const day = await ctx.runQuery(internal.data.day, { date });
   const events = await eventsOn(date);
-  const confirmed = !!existing?.bento_confirmed;
-  const bento = confirmed ? (existing?.bento_hours ?? 0) : day.bento_default;
+  const confirmed = bentoOverride !== undefined || !!existing?.bento_confirmed;
+  const bento = bentoOverride ?? (existing?.bento_confirmed ? existing.bento_hours : day.bento_default);
+  // A rebuild without new answers keeps the last check-in for that day
+  const checkinJson = checkin ?? existing?.checkin;
+  const checkinSummary = checkinJson ? (JSON.parse(checkinJson) as { summary?: string }).summary : undefined;
   const when =
     date === now.date
       ? `Today is ${dayName(date)}, ${date}. It is ${now.time} now; plan from now to the end of the day.`
@@ -22,6 +25,7 @@ async function buildPlan(ctx: ActionCtx, date: string): Promise<void> {
   const user = [
     when,
     `BENTOBOX FOCUS HOURS: ${bento} (${confirmed ? "confirmed by Chris" : "estimate from recent days"})`,
+    ...(checkinSummary ? [`CHRIS'S CHECK-IN (most current facts about this day):\n${checkinSummary}`] : []),
     `LEARNED RULES: ${JSON.stringify(day.rules)}`,
     `CALENDAR EVENTS (fixed): ${JSON.stringify(events)}`,
     `TASKS DUE THAT DAY OR OVERDUE: ${JSON.stringify(day.due)}`,
@@ -35,6 +39,7 @@ async function buildPlan(ctx: ActionCtx, date: string): Promise<void> {
     context: user,
     bento_hours: bento,
     bento_confirmed: confirmed,
+    ...(checkinJson ? { checkin: checkinJson } : {}),
   });
 }
 
@@ -53,9 +58,9 @@ export const morning = internalAction({
 
 /** Builds a plan on demand for any day (defaults to today), replacing what's there. */
 export const build = internalAction({
-  args: { date: v.optional(v.string()) },
-  handler: async (ctx, { date }): Promise<void> => {
-    await buildPlan(ctx, date ?? nyNow().date);
+  args: { date: v.optional(v.string()), checkin: v.optional(v.string()), bento_hours: v.optional(v.number()) },
+  handler: async (ctx, { date, checkin, bento_hours }): Promise<void> => {
+    await buildPlan(ctx, date ?? nyNow().date, checkin, bento_hours);
   },
 });
 
@@ -80,6 +85,7 @@ export const replan = internalAction({
         ? `CURRENT TIME: ${now.time}`
         : `This plan is for ${dayName(target)}, ${target}. It is ${now.time} on ${dayName(now.date)} now, so the whole day can change.`,
       `BENTOBOX FOCUS HOURS: ${current.bento_hours} (${current.bento_confirmed ? "confirmed by Chris" : "estimate"})`,
+      ...(current.checkin ? [`CHRIS'S CHECK-IN: ${(JSON.parse(current.checkin) as { summary?: string }).summary ?? ""}`] : []),
       `LEARNED RULES: ${JSON.stringify(day.rules)}`,
       `TASKS DUE THAT DAY OR OVERDUE: ${JSON.stringify(day.due)}`,
       `CURRENT PLAN:\n${current.plan_json}`,

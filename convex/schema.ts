@@ -68,6 +68,7 @@ export default defineSchema({
     bento_confirmed: v.boolean(),
     recap: v.optional(v.string()),
     weekly: v.optional(v.string()),
+    checkin: v.optional(v.string()), // JSON { answers, summary } from the planning check-in
     updated_at: v.optional(v.string()),
   }).index("by_date", ["date"]),
 

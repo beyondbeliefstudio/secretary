@@ -15,7 +15,7 @@ http.route({
   handler: httpAction(async (ctx, req) => {
     const key = process.env.INBOX_KEY;
     if (!key || req.headers.get("X-Capture-Key") !== key) return json({ message: "Not authorized." }, 401);
-    let body: { note?: string; source?: string } = {};
+    let body: { note?: string; source?: string; kind?: string; list?: string } = {};
     try {
       body = await req.json();
     } catch {
@@ -27,6 +27,8 @@ http.route({
       const message: string = await ctx.runAction(internal.inbox.handleNote, {
         note,
         source: body.source || "action-button",
+        ...(body.kind ? { kind: body.kind } : {}),
+        ...(body.list ? { list: body.list } : {}),
       });
       return json({ message });
     } catch (e) {

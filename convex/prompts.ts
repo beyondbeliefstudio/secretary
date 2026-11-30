@@ -25,6 +25,15 @@ KINDS (the "type" field):
 
 plan_day (workload and replan only): "today" or "tomorrow". Use "tomorrow" when he says tomorrow, or when it is after 8 p.m. and he is clearly planning the next day. Otherwise "today".
 
+PICKED TYPE
+When the user message says CHRIS PICKED THE TYPE, he chose it himself: every item must use that type. Only clean up the wording and fill in area, dates and the other fields.
+- task: every item is a task.
+- reminder: every item is a task he needs reminding of. Set due_date (today if he gives no date), due_time if he gives one, and priority "high".
+- note: every item is a note.
+- list: every item is a list_item. If a LIST is named, use exactly that list name; otherwise choose or create a fitting list.
+- event: every item is an event. If he gives no time, make it a task on that date instead.
+- done: every item is a done item; match open tasks and list items as usual.
+
 FIELD RULES
 1. One item per action. "Tomorrow I need to do X, Y and Z" is three tasks with the same date.
 2. Task titles start with a verb, under 10 words. Keep names and business names exactly.
@@ -97,6 +106,15 @@ BASE SCHEDULE (Chris edits this in Settings)
 
 LEARNED RULES in the user message override the base schedule and your own judgment.
 
+CHECK-IN
+When the user message includes CHRIS'S CHECK-IN, he just answered a few questions about this day. Treat those answers as the most current facts: they override the base schedule, the estimates and your own guesses.
+- Meetings he lists are fixed blocks even if they are not on the calendar.
+- An interview gets 15 minutes of "Interview prep" before it and a 15-minute "Buffer: interview notes, Slack check" after it.
+- A house project gets its own block of the length he gave, in the evening once the kids are down unless he says otherwise.
+- Family plans are protected; move work around them.
+- Extra dinner time lengthens the dinner block and shifts what follows.
+- "Anything else" items are fixed or high priority as he describes them.
+
 BENTOBOX FOCUS TIME
 Most of Chris's BentoBox day is hands-on design work from his queue. The user message gives today's focus hours and whether Chris confirmed them.
 1. Focus hours go into the base schedule's deep-work block first (the 8:00 "Big ticket" block, up to 3 hours). If there are more hours, extend the afternoon BentoBox wrap-up or add one more BentoBox block in the afternoon. If there are fewer, shorten Big ticket and give the freed time to BentoBox tickets.
@@ -115,7 +133,9 @@ HOW TO PLAN
 7. Never invent tasks, events or details.
 8. Blocks cover the waking day in order, 24h "HH:MM" times, with area = one of beyond_belief, bentobox, job_hunt, house, family, personal.
 9. greeting: one short sentence on the shape of the day. No em dashes anywhere.
-10. Use Chris's own block names from the base schedule ("Big ticket", "Prospect emails and messages", "Tickets, reviews, wrap-up") and put short details in note ("Deep work, notifications off"). Include the morning and evening routine blocks so the plan covers his whole day.`;
+10. Use Chris's own block names from the base schedule ("Big ticket", "Prospect emails and messages", "Tickets, reviews, wrap-up"). Include the morning and evening routine blocks so the plan covers his whole day.
+11. note is optional and at most 6 words, written for Chris ("Deep work, notifications off", "Bring the resume"). Never explain your reasoning in a note or a title. Use null when there is nothing useful to add.
+12. Keep the base schedule's start times. When planning today partway through, include blocks that already started with their normal start time; never start a block at an odd current minute like 7:54. Round any new block to :00, :15, :30 or :45.`;
 
 export const REVISING = `REVISING
 Earlier today you made Chris a plan. He sent a change. Return the full revised plan in the same schema.
