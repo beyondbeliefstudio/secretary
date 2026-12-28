@@ -1,105 +1,113 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
+import type { Doc } from "../../convex/_generated/dataModel";
 import { useKey } from "../session";
-import PageHeader, { makeTabs, Status } from "../components/PageHeader";
+import { useHome } from "../lib/store";
+import { shortDate } from "../lib/dates";
 import { AreaTag } from "../components/Tag";
-
-const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const SOURCE: Record<string, string> = { web: "App", "action-button": "Action button" };
+import Icon from "../components/Icon";
 
 export default function NotesPage() {
   const key = useKey();
   const notes = useQuery(api.app.notes, { key });
-  const captures = useQuery(api.app.captures, { key });
-  const remove = useMutation(api.app.removeNote);
-  const [tab, setTab] = useState("notes");
+  const add = useMutation(api.app.addNote);
+  const { areas } = useHome();
   const [q, setQ] = useState("");
-
-  const shown = (notes ?? []).filter((n) => n.text.toLowerCase().includes(q.trim().toLowerCase()));
+  const [text, setText] = useState("");
+  const [area, setArea] = useState(areas[0]?.key ?? "personal");
+  if (notes === undefined) return <p className="loading">Loading notes...</p>;
+  const shown = notes
+    .filter((n) => n.text.toLowerCase().includes(q.trim().toLowerCase()))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned));
 
   return (
     <div className="page">
-      <PageHeader
-        title="Notes"
-        status={notes ? <Status>{notes.length} saved</Status> : null}
-        tabs={makeTabs(
-          [
-            { id: "notes", label: "Saved notes", count: notes?.length },
-            { id: "requests", label: "Recent requests", count: captures?.length },
-          ],
-          tab,
-          setTab,
-        )}
-      />
+      <header className="page-top">
+        <div>
+          <h1 className="page-title">Notes</h1>
+          <p className="page-sub">Facts worth keeping: sizes, codes, preferences, ideas</p>
+        </div>
+      </header>
 
-      {tab === "notes" ? (
-        <>
-          <div className="filter-bar">
-            <label className="search">
-              <span className="sr-only">Search notes</span>
-              <input type="search" placeholder="Search notes" value={q} onChange={(e) => setQ(e.target.value)} />
-            </label>
-          </div>
-          {notes === undefined ? (
-            <p className="loading">Loading notes...</p>
-          ) : shown.length === 0 ? (
-            <section className="card empty-card">
-              <p className="muted">{q ? "No notes match that." : "No notes yet. Try: \"Lauren's shoe size is 8.\""}</p>
-            </section>
-          ) : (
-            <section className="card card-flush">
-              <ul className="rows">
-                {shown.map((n) => (
-                  <li key={n._id} className="row-item note-row">
-                    <span className="task-title">{n.text}</span>
-                    <span className="row-tags">
-                      <AreaTag area={n.area} />
-                      <span className="row-date">{when(n.created_at)}</span>
-                    </span>
-                    <button
-                      className="icon-btn"
-                      aria-label="Delete note"
-                      onClick={() => {
-                        if (confirm("Delete this note?")) void remove({ key, id: n._id });
-                      }}
-                    >
-                      <svg viewBox="0 0 16 16" aria-hidden="true">
-                        <path d="M4 4l8 8M12 4l-8 8" />
-                      </svg>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </>
+      <form
+        className="note-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!text.trim()) return;
+          void add({ key, text, area });
+          setText("");
+        }}
+      >
+        <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a note" rows={2} aria-label="New note" />
+        <div className="row">
+          <select value={area} onChange={(e) => setArea(e.target.value)} aria-label="Area">
+            {areas.map((a) => (
+              <option key={a.key} value={a.key}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+          <button className="btn btn-primary btn-small" disabled={!text.trim()}>
+            Save note
+          </button>
+        </div>
+      </form>
+
+      <label className="search">
+        <Icon name="search" size={16} />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search notes" aria-label="Search notes" />
+      </label>
+
+      {shown.length === 0 ? (
+        <div className="empty">
+          <Icon name="notes" size={28} />
+          <p className="empty-title">{q ? "No notes match that" : "No notes yet"}</p>
+          <p className="muted">Say something like "Lauren's shoe size is 8" and it lands here.</p>
+        </div>
       ) : (
-        <section className="card card-flush">
-          {!captures || captures.length === 0 ? (
-            <p className="muted card-pad">Nothing yet. Everything you send shows up here with how it was filed.</p>
-          ) : (
-            <ul className="rows">
-              {captures.map((c) => (
-                <li key={c._id} className="row-item request-row">
-                  <div className="request-body">
-                    <span className="task-title">{c.summary ?? c.result ?? "Still sorting, or sorting failed."}</span>
-                    {c.summary && c.result && <span className="row-note">{c.result}</span>}
-                    <details>
-                      <summary>What you said</summary>
-                      <p className="said">{c.note}</p>
-                    </details>
-                  </div>
-                  <span className="row-tags">
-                    <span className="tag tag-neutral">{SOURCE[c.source] ?? c.source}</span>
-                    <span className="row-date">{when(c.at)}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        <div className="note-grid">
+          {shown.map((n) => (
+            <Note key={n._id} note={n} />
+          ))}
+        </div>
       )}
     </div>
+  );
+}
+
+function Note({ note }: { note: Doc<"notes"> }) {
+  const key = useKey();
+  const update = useMutation(api.app.updateNote);
+  const remove = useMutation(api.app.removeNote);
+  const [text, setText] = useState(note.text);
+  return (
+    <article className={`card note${note.pinned ? " is-pinned" : ""}`}>
+      <textarea
+        className="autotext note-text"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => text.trim() && text !== note.text && void update({ key, id: note._id, text })}
+        aria-label="Note"
+      />
+      <footer className="note-foot">
+        <AreaTag area={note.area} />
+        <span className="muted small">{shortDate(note.created_at.slice(0, 10))}</span>
+        <span className="note-actions">
+          <button className={`icon-btn icon-btn-sm${note.pinned ? " is-on" : ""}`} aria-label={note.pinned ? "Unpin" : "Pin"} aria-pressed={note.pinned} onClick={() => void update({ key, id: note._id, pinned: !note.pinned })}>
+            <Icon name="pin" size={14} />
+          </button>
+          <button
+            className="icon-btn icon-btn-sm"
+            aria-label="Delete note"
+            onClick={() => {
+              if (confirm("Delete this note?")) void remove({ key, id: note._id });
+            }}
+          >
+            <Icon name="trash" size={14} />
+          </button>
+        </span>
+      </footer>
+    </article>
   );
 }

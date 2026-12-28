@@ -1,152 +1,154 @@
-// Dev-only stand-in for convex/react so the UI can be previewed without a backend:
-//   npm run mock
+// Dev-only stand-in for convex/react so the UI can be previewed without a backend:  npm run mock
 import { useSyncExternalStore, type ReactNode } from "react";
 import { getFunctionName } from "convex/server";
 import { fixtures } from "./fixtures";
 
-type State = typeof fixtures;
-let state: State = structuredClone(fixtures);
+type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+let s: Any = structuredClone(fixtures);
 const subs = new Set<() => void>();
-const emit = () => subs.forEach((f) => f());
-const subscribe = (f: () => void) => (subs.add(f), () => subs.delete(f));
-const set = (next: Partial<State>) => {
-  state = { ...state, ...next };
-  emit();
+let version = 0;
+const emit = () => {
+  version++;
+  subs.forEach((f) => f());
 };
+const subscribe = (f: () => void) => (subs.add(f), () => subs.delete(f));
 
-function run(name: string, args: any): any {
-  const s = state;
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
-  const slim = (t: any) => ({ id: t._id, title: t.title, area: t.area, due_date: t.due_date ?? null, due_time: t.due_time ?? null, duration_minutes: t.duration_minutes, priority: t.priority, pushed_count: t.pushed_count, repeats: !!t.recurrence });
+function run(name: string, args: Any): Any {
   switch (name) {
     case "app:check":
       return { ok: true, configured: true };
-    case "app:today":
-      if (args.date !== today)
-        return { plan: null, bento_hours: null, bento_confirmed: false, recap: null, weekly: null, updated_at: null, due: s.tasks.filter((t: any) => t.due_date && t.due_date <= args.date).map(slim), done: [] };
+    case "app:home":
       return {
-        plan: s.plan,
-        bento_hours: 3,
-        bento_confirmed: false,
-        recap: null,
-        weekly: null,
-        updated_at: null,
-        due: s.tasks.filter((t: any) => t.due_date && t.due_date <= today).map(slim),
-        done: s.done.filter((t: any) => t.completed_on === today).map((t: any) => ({ id: t._id, title: t.title, area: t.area })),
+        todos: s.todos,
+        doneToday: s.done.filter((t: Any) => t.completed_on === args.today),
+        areas: s.areas,
+        lists: Object.entries(
+          s.lists.reduce((m: Any, i: Any) => ((m[i.list] = (m[i.list] ?? 0) + 1), m), {}),
+        ).map(([name, count]) => ({ name, count })),
+        todayPlan: s.todayPlan,
+        tomorrowPlan: null,
+        transcription: true,
       };
-    case "app:counts": {
-      const by: Record<string, number> = {};
-      for (const t of s.tasks as any[]) by[t.area] = (by[t.area] ?? 0) + 1;
-      const lists: Record<string, number> = {};
-      for (const l of s.lists as any[]) if (l.status === "open") lists[l.list] = (lists[l.list] ?? 0) + 1;
-      return {
-        open: s.tasks.length,
-        due_today: s.tasks.filter((t: any) => t.due_date && t.due_date <= today).length,
-        by_area: by,
-        list_items: s.lists.filter((l: any) => l.status === "open").length,
-        lists: Object.entries(lists).map(([name, count]) => ({ name, count })),
-        notes: s.notes.length,
-        today_planned: true,
-        tomorrow_planned: false,
-      };
-    }
-    case "app:completed":
-      return [...s.done].reverse();
-    case "app:tasks":
-      return s.tasks;
+    case "app:logbook":
+      return s.done;
     case "app:lists":
-      return { open: s.lists.filter((l: any) => l.status === "open"), done: s.lists.filter((l: any) => l.status === "done") };
+      return { open: s.lists, done: s.listsDone };
     case "app:notes":
       return s.notes;
     case "app:captures":
       return s.captures;
-    case "app:week":
-      return s.week;
     case "app:settings":
-      return { base_schedule: s.base_schedule, rules: s.rules.filter((r: any) => r.active), names: s.names };
+      return { ...s.settings, areas: s.areas };
     default:
       return undefined;
   }
 }
 
-export function useQuery(ref: any, args: any) {
-  useSyncExternalStore(subscribe, () => state);
+export function useQuery(ref: Any, args: Any) {
+  useSyncExternalStore(subscribe, () => version);
   if (args === "skip") return undefined;
   return run(getFunctionName(ref), args);
 }
 
-export function useMutation(ref: any) {
+const patchTodo = (id: string, p: Any) => {
+  s.todos = s.todos.map((t: Any) => (t._id === id ? { ...t, ...p } : t));
+};
+
+export function useMutation(ref: Any) {
   const name = getFunctionName(ref);
-  return async (args: any) => {
-    const s = state;
+  return async (a: Any) => {
     switch (name) {
       case "app:complete": {
-        const t = s.tasks.find((x: any) => x._id === args.id);
-        if (t) set({ tasks: s.tasks.filter((x: any) => x._id !== args.id), done: [...s.done, { ...t, status: "done", completed_on: args.on }] as any });
-        return null;
+        const t = s.todos.find((x: Any) => x._id === a.id);
+        if (t) {
+          s.todos = s.todos.filter((x: Any) => x._id !== a.id);
+          s.done = [{ ...t, status: "done", completed_on: a.on }, ...s.done];
+        }
+        break;
       }
       case "app:reopen": {
-        const t = s.done.find((x: any) => x._id === args.id);
-        if (t) set({ done: s.done.filter((x: any) => x._id !== args.id), tasks: [...s.tasks, { ...t, status: "open", completed_on: undefined }] as any });
-        return null;
+        const t = s.done.find((x: Any) => x._id === a.id);
+        if (t) {
+          s.done = s.done.filter((x: Any) => x._id !== a.id);
+          s.todos = [...s.todos, { ...t, status: "open", completed_on: undefined }];
+        }
+        break;
       }
-      case "app:reschedule":
-        set({ tasks: s.tasks.map((t: any) => (t._id === args.id ? { ...t, due_date: args.due_date } : t)) });
-        return null;
-      case "app:removeTask":
-        set({ tasks: s.tasks.filter((t: any) => t._id !== args.id) });
-        return null;
+      case "app:updateTodo": {
+        const { key: _k, id, when, ...rest } = a;
+        void _k;
+        const p: Any = { ...rest };
+        if (when !== undefined) Object.assign(p, when === "someday" ? { someday: true, when: undefined } : { someday: false, when: when ?? undefined });
+        if (p.area) p.inbox = p.area === "inbox";
+        patchTodo(id, p);
+        break;
+      }
+      case "app:setSteps":
+        patchTodo(a.id, { steps: a.steps });
+        break;
+      case "app:removeTodo":
+        s.todos = s.todos.filter((x: Any) => x._id !== a.id);
+        break;
+      case "app:addTodo":
+        s.todos = [...s.todos, { ...s.todos[0], _id: `t${Date.now()}`, title: a.title, area: a.area ?? "inbox", inbox: !a.area, when: a.when === "someday" ? undefined : a.when, someday: a.when === "someday", focus: false, priority: "normal", steps: undefined, due: undefined, due_time: undefined, notes: "", order: 999, pushed: 0 }];
+        break;
+      case "app:addListItem":
+        s.lists = [...s.lists, { _id: `l${Date.now()}`, list: a.list, text: a.text, notes: "", area: "family", status: "open", created_at: "" }];
+        break;
       case "app:setListItem":
-        set({ lists: s.lists.map((l: any) => (l._id === args.id ? { ...l, status: args.done ? "done" : "open" } : l)) as any });
-        return null;
+        s.lists = s.lists.filter((x: Any) => x._id !== a.id);
+        break;
       case "app:removeListItem":
-        set({ lists: s.lists.filter((l: any) => l._id !== args.id) });
-        return null;
+        s.lists = s.lists.filter((x: Any) => x._id !== a.id);
+        break;
+      case "app:addNote":
+        s.notes = [{ _id: `n${Date.now()}`, text: a.text, area: a.area, pinned: false, created_at: new Date().toISOString() }, ...s.notes];
+        break;
+      case "app:updateNote":
+        s.notes = s.notes.map((x: Any) => (x._id === a.id ? { ...x, ...a } : x));
+        break;
       case "app:removeNote":
-        set({ notes: s.notes.filter((n: any) => n._id !== args.id) });
-        return null;
-      case "app:saveSchedule":
-        set({ base_schedule: args.text });
-        return null;
-      case "app:setRule":
-        set({ rules: s.rules.map((r: any) => (r._id === args.id ? { ...r, active: args.active } : r)) });
-        return null;
-      case "app:removeName":
-        set({ names: s.names.filter((n: any) => n._id !== args.id) });
-        return null;
-      default:
-        return null;
+        s.notes = s.notes.filter((x: Any) => x._id !== a.id);
+        break;
     }
-  };
-}
-
-// Real Convex hooks return stable functions; keep the mock's stable too so effects don't loop
-const actionCache = new Map<string, (args: any) => Promise<any>>();
-export function useAction(ref: any) {
-  const name = getFunctionName(ref);
-  if (!actionCache.has(name)) actionCache.set(name, makeAction(name));
-  return actionCache.get(name)!;
-}
-
-function makeAction(name: string) {
-  return async (args: any) => {
-    await new Promise((r) => setTimeout(r, 700));
-    if (name === "app:send") return `Filed (preview only): ${String(args.text).slice(0, 60)}`;
-    if (name === "app:events")
-      return [
-        { start: `${args.date}T09:00:00-05:00`, end: `${args.date}T09:30:00-05:00`, allDay: false, title: "Design team standup", calendar: "bentobox", location: "" },
-        { start: `${args.date}T13:30:00-05:00`, end: `${args.date}T14:30:00-05:00`, allDay: false, title: "Interview: design lead role", calendar: "personal", location: "" },
-      ];
+    emit();
     return null;
   };
 }
 
+const actions = new Map<string, (a: Any) => Promise<Any>>();
+export function useAction(ref: Any) {
+  const name = getFunctionName(ref);
+  if (!actions.has(name))
+    actions.set(name, async (a: Any) => {
+      await new Promise((r) => setTimeout(r, 600));
+      if (name === "app:send") return `Added (preview): ${String(a.text).slice(0, 50)}`;
+      if (name === "app:planDay") return { summary: "Planned (preview)", count: 5 };
+      if (name === "app:breakdown") return [];
+      if (name === "app:organizeInbox") return 0;
+      if (name === "app:dump")
+        return {
+          summary: "Two tasks, a gift idea, and one thing you finished.",
+          items: [
+            { type: "task", title: "Schedule the gutter cleaning", area: "house", when: null, label: "Schedule the gutter cleaning" },
+            { type: "task", title: "Follow up with the Northwind recruiter", area: "job_hunt", when: new Date().toISOString().slice(0, 10), label: "Follow up with the Northwind recruiter" },
+            { type: "list_item", title: "Bluetooth speaker", list: "Christmas gifts for Lauren", area: "family", label: "Christmas gifts for Lauren: Bluetooth speaker" },
+            { type: "done", task_id: "t5", title: "Order golf lessons", label: "Mark done: Order Rory's golf lesson package" },
+          ],
+        };
+      return [];
+    });
+  return actions.get(name)!;
+}
+
 export function useConvex() {
-  return { query: async (ref: any, args: any) => run(getFunctionName(ref), args) };
+  return { query: async (ref: Any, args: Any) => run(getFunctionName(ref), args) };
 }
 
 export class ConvexReactClient {
-  constructor(_url: string) {}
+  constructor(_url: string) {
+    void _url;
+  }
 }
 
 export function ConvexProvider({ children }: { client: unknown; children: ReactNode }) {

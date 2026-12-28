@@ -1,10 +1,23 @@
-import type { ReactNode } from "react";
-import { areaClass, areaLabel } from "../lib/areas";
+import type { CSSProperties, ReactNode } from "react";
+import { useArea } from "../lib/store";
+
+export const areaStyle = (color: string) => ({ "--area": color }) as CSSProperties;
 
 export function AreaTag({ area }: { area: string }) {
-  return <span className={`tag tag-area ${areaClass(area)}`}>{areaLabel(area)}</span>;
+  const a = useArea(area);
+  return (
+    <span className="tag tag-area" style={areaStyle(a.color)}>
+      <span className="dot" aria-hidden="true" />
+      {a.name}
+    </span>
+  );
 }
 
-export default function Tag({ tone = "neutral", children }: { tone?: "neutral" | "red" | "blue" | "green" | "amber" | "violet"; children: ReactNode }) {
-  return <span className={`tag tag-${tone}`}>{children}</span>;
+export default function Tag({ tone = "neutral", icon, children }: { tone?: "neutral" | "red" | "blue" | "green" | "amber" | "violet"; icon?: ReactNode; children: ReactNode }) {
+  return (
+    <span className={`tag tag-${tone}`}>
+      {icon}
+      {children}
+    </span>
+  );
 }

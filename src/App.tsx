@@ -1,52 +1,34 @@
 import { Component, useEffect, useState, type ReactNode } from "react";
-import { useConvex, useQuery } from "convex/react";
+import { useConvex } from "convex/react";
 import { api } from "../convex/_generated/api";
-import { KeyContext, loadKey, saveKey, useKey } from "./session";
-import { AREAS, areaClass } from "./lib/areas";
-import { localDate } from "./lib/dates";
-import Compose from "./components/Compose";
+import { KeyContext, loadKey, saveKey } from "./session";
+import { HomeProvider, useHome, views } from "./lib/store";
+import { UIProvider, useUI } from "./lib/ui";
+import { CaptureBox, CaptureFab } from "./components/Capture";
+import TaskSheet from "./components/TaskSheet";
+import { areaStyle } from "./components/Tag";
 import Icon from "./components/Icon";
 import TodayPage from "./pages/TodayPage";
-import TasksPage from "./pages/TasksPage";
+import UpcomingPage from "./pages/UpcomingPage";
+import ViewPage from "./pages/ViewPage";
+import LogbookPage from "./pages/LogbookPage";
+import AreaPage from "./pages/AreaPage";
 import ListsPage from "./pages/ListsPage";
-import WeekPage from "./pages/WeekPage";
 import NotesPage from "./pages/NotesPage";
+import DumpPage from "./pages/DumpPage";
 import SettingsPage from "./pages/SettingsPage";
 
-export type Page = "today" | "tasks" | "lists" | "week" | "notes" | "settings";
-
-const PAGES: { id: Page; label: string }[] = [
-  { id: "today", label: "Plan" },
-  { id: "tasks", label: "Tasks" },
-  { id: "lists", label: "Lists" },
-  { id: "week", label: "Week" },
-  { id: "notes", label: "Notes" },
-];
-
-function pageFromHash(): Page {
-  const h = window.location.hash.replace("#", "");
-  return ([...PAGES.map((p) => p.id), "settings"] as Page[]).find((p) => p === h) ?? "today";
+/** Routes live in the hash: #today, #area/house, #list/Groceries, #task/<id> */
+function readHash() {
+  const h = decodeURIComponent(window.location.hash.replace(/^#\/?/, ""));
+  if (h.startsWith("task/")) return { route: "today", task: h.slice(5) };
+  return { route: h || "today", task: null as string | null };
 }
 
 export default function App() {
   const [key, setKey] = useState(loadKey);
   const [verified, setVerified] = useState(false);
-  const [page, setPage] = useState<Page>(pageFromHash);
-  const [taskArea, setTaskArea] = useState("all");
-  const [listFocus, setListFocus] = useState<string | null>(null);
-  // Which day the Plan page shows. After 8 p.m. it opens on tomorrow, since that's when the next day gets planned.
-  const [planDay, setPlanDay] = useState<"today" | "tomorrow">(() =>
-    Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format(new Date())) >= 20
-      ? "tomorrow"
-      : "today",
-  );
   const convex = useConvex();
-
-  useEffect(() => {
-    const onHash = () => setPage(pageFromHash());
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,9 +43,7 @@ export default function App() {
           setKey("");
         }
       })
-      .catch(() => {
-        if (!cancelled) setVerified(false);
-      });
+      .catch(() => !cancelled && setVerified(false));
     return () => {
       cancelled = true;
     };
@@ -88,189 +68,226 @@ export default function App() {
     );
   }
 
-  const go = (p: Page) => {
-    window.location.hash = p;
-    setPage(p);
-    window.scrollTo({ top: 0 });
-  };
-
   return (
     <KeyContext.Provider value={key}>
-      <div className="shell">
-        <Sidebar
-          page={page}
-          taskArea={taskArea}
-          go={go}
-          openArea={(a) => {
-            setTaskArea(a);
-            go("tasks");
-          }}
-          listFocus={listFocus}
-          openTomorrow={() => {
-            setPlanDay("tomorrow");
-            go("today");
-          }}
-          openList={(name) => {
-            setListFocus(name);
-            go("lists");
-          }}
-        />
-
-        <div className="workspace">
-          <header className="topbar">
-            <div className="topbar-brand">
-              <BrandMark />
-              <span className="brand">Secretary</span>
-            </div>
-            <Compose />
-            <button
-              className={`icon-btn topbar-settings${page === "settings" ? " is-active" : ""}`}
-              aria-label="Settings"
-              onClick={() => go("settings")}
-            >
-              <Icon name="settings" />
-            </button>
-          </header>
-
-          <main className="main">
-            <ErrorBoundary onSignOut={signOut}>
-              {page === "today" && <TodayPage which={planDay} setWhich={setPlanDay} />}
-              {page === "tasks" && <TasksPage area={taskArea} setArea={setTaskArea} />}
-              {page === "lists" && <ListsPage focus={listFocus} setFocus={setListFocus} />}
-              {page === "week" && <WeekPage />}
-              {page === "notes" && <NotesPage />}
-              {page === "settings" && <SettingsPage onSignOut={signOut} />}
-            </ErrorBoundary>
-          </main>
-        </div>
-
-        <nav className="tabbar" aria-label="Pages">
-          {PAGES.map((p) => (
-            <button
-              key={p.id}
-              className={`tab${page === p.id ? " is-active" : ""}`}
-              aria-current={page === p.id ? "page" : undefined}
-              onClick={() => go(p.id)}
-            >
-              <Icon name={p.id === "today" ? "calendar" : p.id} size={21} />
-              <span>{p.label}</span>
-            </button>
-          ))}
-        </nav>
-      </div>
+      <HomeProvider>
+        <Shell onSignOut={signOut} />
+      </HomeProvider>
     </KeyContext.Provider>
   );
 }
 
-function Sidebar({
-  page,
-  taskArea,
-  go,
-  openArea,
-  openList,
-  listFocus,
-  openTomorrow,
-}: {
-  page: Page;
-  taskArea: string;
-  go: (p: Page) => void;
-  openArea: (a: string) => void;
-  openList: (name: string | null) => void;
-  listFocus: string | null;
-  openTomorrow: () => void;
-}) {
-  const key = useKey();
-  const counts = useQuery(api.app.counts, { key, date: localDate() });
-  const badge: Partial<Record<Page, number | undefined>> = {
-    today: counts?.due_today,
-    tasks: counts?.open,
-    lists: counts?.list_items,
-    notes: counts?.notes,
+function Shell({ onSignOut }: { onSignOut: () => void }) {
+  const [{ route, task }, setLoc] = useState(readHash);
+  const [taskId, setTaskId] = useState<string | null>(task);
+
+  useEffect(() => {
+    const on = () => {
+      const r = readHash();
+      setLoc(r);
+      if (r.task) setTaskId(r.task);
+    };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+
+  const go = (r: string) => {
+    window.location.hash = r;
+    setLoc({ route: r, task: null });
+    window.scrollTo({ top: 0 });
   };
 
+  return (
+    <UIProvider taskId={taskId} openTask={setTaskId}>
+      <div className="shell">
+        <Sidebar route={route} go={go} />
+        <div className="workspace">
+          <header className="topbar">
+            <button className="topbar-brand" onClick={() => go("today")}>
+              <BrandMark />
+              <span className="brand">Secretary</span>
+            </button>
+            <div className="topbar-capture">
+              <CaptureBox compact />
+            </div>
+            <button className={`icon-btn topbar-dump${route === "dump" ? " is-active" : ""}`} aria-label="Brain dump" onClick={() => go("dump")}>
+              <Icon name="dump" />
+            </button>
+          </header>
+          <main className="main">
+            <ErrorBoundary onSignOut={onSignOut}>
+              <Page route={route} go={go} onSignOut={onSignOut} />
+            </ErrorBoundary>
+          </main>
+        </div>
+        <TabBar route={route} go={go} />
+        <CaptureFab onDump={() => go("dump")} />
+        <TaskSheet />
+      </div>
+    </UIProvider>
+  );
+}
+
+function Page({ route, go, onSignOut }: { route: string; go: (r: string) => void; onSignOut: () => void }) {
+  if (route === "today") return <TodayPage go={go} />;
+  if (route === "upcoming") return <UpcomingPage />;
+  if (route === "inbox" || route === "anytime" || route === "someday") return <ViewPage view={route} />;
+  if (route === "logbook") return <LogbookPage />;
+  if (route === "lists") return <ListsPage focus={null} go={go} />;
+  if (route.startsWith("list/")) return <ListsPage focus={route.slice(5)} go={go} />;
+  if (route.startsWith("area/")) return <AreaPage areaKey={route.slice(5)} go={go} />;
+  if (route === "notes") return <NotesPage />;
+  if (route === "dump") return <DumpPage />;
+  if (route === "settings") return <SettingsPage onSignOut={onSignOut} />;
+  if (route === "more") return <MorePage go={go} />;
+  return <TodayPage go={go} />;
+}
+
+function useCounts() {
+  const { todos, today, areas } = useHome();
+  const v = views(todos, today);
+  const byArea: Record<string, number> = {};
+  for (const t of todos) if (t.status === "open" && !t.someday) byArea[t.area] = (byArea[t.area] ?? 0) + 1;
+  return { v, byArea, areas };
+}
+
+const MAIN = [
+  { id: "inbox", label: "Inbox", icon: "inbox" },
+  { id: "today", label: "Today", icon: "today" },
+  { id: "upcoming", label: "Upcoming", icon: "upcoming" },
+  { id: "anytime", label: "Anytime", icon: "anytime" },
+  { id: "someday", label: "Someday", icon: "someday" },
+  { id: "logbook", label: "Logbook", icon: "logbook" },
+] as const;
+
+function NavLink({ on, onClick, icon, label, count, style, dot }: { on: boolean; onClick: () => void; icon?: string; label: string; count?: number; style?: React.CSSProperties; dot?: boolean }) {
+  return (
+    <button className={`side-link${on ? " is-active" : ""}`} aria-current={on ? "page" : undefined} onClick={onClick} style={style} title={label}>
+      {dot ? <span className="side-dot" aria-hidden="true" /> : <Icon name={icon ?? "folder"} size={17} />}
+      <span className="side-label">{label}</span>
+      {!!count && <span className="side-count">{count}</span>}
+    </button>
+  );
+}
+
+function Sidebar({ route, go }: { route: string; go: (r: string) => void }) {
+  const { v, byArea, areas } = useCounts();
+  const { lists } = useHome();
+  const counts: Record<string, number> = { inbox: v.inbox.length, today: v.today.length, upcoming: v.upcoming.length, anytime: v.anytime.length };
   return (
     <aside className="sidebar" aria-label="Navigation">
       <div className="workspace-head">
         <BrandMark />
         <div>
           <div className="workspace-name">Secretary</div>
-          <div className="workspace-sub">Chris's day</div>
+          <div className="workspace-sub">Everything on your mind</div>
         </div>
       </div>
-
+      <button className={`dump-btn${route === "dump" ? " is-active" : ""}`} onClick={() => go("dump")}>
+        <Icon name="dump" size={17} />
+        Brain dump
+      </button>
       <nav className="side-group">
-        {PAGES.map((p) => (
-          <button
-            key={p.id}
-            className={`side-link${
-              page === p.id && !(p.id === "tasks" && taskArea !== "all") && !(p.id === "lists" && listFocus) ? " is-active" : ""
-            }`}
-            aria-current={page === p.id ? "page" : undefined}
-            onClick={() => (p.id === "tasks" ? openArea("all") : p.id === "lists" ? openList(null) : go(p.id))}
-          >
-            <Icon name={p.id === "today" ? "calendar" : p.id} size={17} />
-            <span className="side-label">{p.label}</span>
-            {!!badge[p.id] && <span className="side-count">{badge[p.id]}</span>}
-          </button>
+        {MAIN.map((m) => (
+          <NavLink key={m.id} on={route === m.id} onClick={() => go(m.id)} icon={m.icon} label={m.label} count={counts[m.id]} />
         ))}
       </nav>
-
       <div className="side-section">
         <p className="side-heading">Areas</p>
-        {AREAS.filter((a) => a.id !== "inbox" || (counts?.by_area.inbox ?? 0) > 0).map((a) => (
-          <button
-            key={a.id}
-            className={`side-link ${areaClass(a.id)}${page === "tasks" && taskArea === a.id ? " is-active" : ""}`}
-            onClick={() => openArea(a.id)}
-          >
-            <span className="side-dot" aria-hidden="true" />
-            <span className="side-label">{a.label}</span>
-            {!!counts?.by_area[a.id] && <span className="side-count">{counts.by_area[a.id]}</span>}
-          </button>
+        {areas.map((a) => (
+          <NavLink key={a.key} dot on={route === `area/${a.key}`} onClick={() => go(`area/${a.key}`)} label={a.name} count={byArea[a.key]} style={areaStyle(a.color)} />
         ))}
       </div>
-
-      {!!counts?.lists.length && (
-        <div className="side-section">
-          <p className="side-heading">Lists</p>
-          {counts.lists.map((l) => (
-            <button
-              key={l.name}
-              className={`side-link${page === "lists" && listFocus === l.name ? " is-active" : ""}`}
-              onClick={() => openList(l.name)}
-              title={l.name}
-            >
-              <Icon name="lists" size={16} />
-              <span className="side-label">{l.name}</span>
-              <span className="side-count">{l.count}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
+      <div className="side-section">
+        <p className="side-heading">Lists</p>
+        <NavLink on={route === "lists"} onClick={() => go("lists")} icon="lists" label="All lists" />
+        {lists.map((l) => (
+          <NavLink key={l.name} on={route === `list/${l.name}`} onClick={() => go(`list/${encodeURIComponent(l.name)}`)} icon="right" label={l.name} count={l.count} />
+        ))}
+        <NavLink on={route === "notes"} onClick={() => go("notes")} icon="notes" label="Notes" />
+      </div>
       <div className="side-foot">
-        <button className={`side-link${page === "settings" ? " is-active" : ""}`} onClick={() => go("settings")}>
-          <Icon name="settings" size={17} />
-          <span className="side-label">Settings</span>
-        </button>
-        <div className="side-card">
-          <div>
-            <div className="side-card-title">{counts?.tomorrow_planned ? "Tomorrow is planned" : "Tomorrow isn't planned"}</div>
-            <div className="side-card-sub">{counts?.tomorrow_planned ? "Review it tonight" : "Plan it before bed"}</div>
-          </div>
-          <button className="btn btn-small" onClick={openTomorrow}>
-            {counts?.tomorrow_planned ? "Review" : "Plan"}
-          </button>
-        </div>
+        <NavLink on={route === "settings"} onClick={() => go("settings")} icon="settings" label="Settings" />
       </div>
     </aside>
+  );
+}
+
+function TabBar({ route, go }: { route: string; go: (r: string) => void }) {
+  const { v } = useCounts();
+  const tabs = [
+    { id: "today", label: "Today", icon: "today", n: v.today.length },
+    { id: "upcoming", label: "Upcoming", icon: "upcoming", n: 0 },
+    { id: "inbox", label: "Inbox", icon: "inbox", n: v.inbox.length },
+    { id: "lists", label: "Lists", icon: "lists", n: 0 },
+    { id: "more", label: "More", icon: "menu", n: 0 },
+  ];
+  const active = (id: string) => route === id || (id === "lists" && route.startsWith("list/")) || (id === "more" && !tabs.some((t) => t.id === route) && !route.startsWith("list/"));
+  return (
+    <nav className="tabbar" aria-label="Pages">
+      {tabs.map((t) => (
+        <button key={t.id} className={`tab${active(t.id) ? " is-active" : ""}`} aria-current={active(t.id) ? "page" : undefined} onClick={() => go(t.id)}>
+          <span className="tab-icon">
+            <Icon name={t.icon} size={22} />
+            {!!t.n && <span className="tab-badge">{t.n}</span>}
+          </span>
+          <span>{t.label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function MorePage({ go }: { go: (r: string) => void }) {
+  const { v, byArea, areas } = useCounts();
+  const { lists } = useHome();
+  const Row = ({ to, icon, label, n, color }: { to: string; icon?: string; label: string; n?: number; color?: string }) => (
+    <button className="more-row" onClick={() => go(to)} style={color ? areaStyle(color) : undefined}>
+      {color ? <span className="side-dot" aria-hidden="true" /> : <Icon name={icon ?? "folder"} size={18} />}
+      <span className="side-label">{label}</span>
+      {!!n && <span className="side-count">{n}</span>}
+      <Icon name="right" size={14} />
+    </button>
+  );
+  return (
+    <div className="page">
+      <header className="page-top">
+        <h1 className="page-title">More</h1>
+      </header>
+      <div className="more-group">
+        <Row to="dump" icon="dump" label="Brain dump" />
+        <Row to="anytime" icon="anytime" label="Anytime" n={v.anytime.length} />
+        <Row to="someday" icon="someday" label="Someday" n={v.someday.length} />
+        <Row to="logbook" icon="logbook" label="Logbook" />
+        <Row to="notes" icon="notes" label="Notes" />
+      </div>
+      <p className="side-heading">Areas</p>
+      <div className="more-group">
+        {areas.map((a) => (
+          <Row key={a.key} to={`area/${a.key}`} label={a.name} n={byArea[a.key]} color={a.color} />
+        ))}
+      </div>
+      {lists.length > 0 && (
+        <>
+          <p className="side-heading">Lists</p>
+          <div className="more-group">
+            {lists.map((l) => (
+              <Row key={l.name} to={`list/${encodeURIComponent(l.name)}`} icon="lists" label={l.name} n={l.count} />
+            ))}
+          </div>
+        </>
+      )}
+      <div className="more-group">
+        <Row to="settings" icon="settings" label="Settings" />
+      </div>
+    </div>
   );
 }
 
 export function BrandMark() {
   return (
     <span className="brand-mark" aria-hidden="true">
-      <Icon name="today" size={17} />
+      <Icon name="check" size={16} />
     </span>
   );
 }
@@ -280,7 +297,6 @@ function Login({ onDone, checking }: { onDone: (key: string) => void; checking: 
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!code.trim()) return;
@@ -297,7 +313,6 @@ function Login({ onDone, checking }: { onDone: (key: string) => void; checking: 
       setBusy(false);
     }
   };
-
   return (
     <div className="center-screen">
       <form className="login-card" onSubmit={submit}>
@@ -305,11 +320,11 @@ function Login({ onDone, checking }: { onDone: (key: string) => void; checking: 
           <BrandMark />
           <div>
             <div className="workspace-name">Secretary</div>
-            <div className="workspace-sub">{checking ? "Checking your access code..." : "Sign in to see your day"}</div>
+            <div className="workspace-sub">{checking ? "Checking your access code..." : "Sign in to see your list"}</div>
           </div>
         </div>
-        <label className="field">
-          <span>Access code</span>
+        <label className="field-row field-stack">
+          <span className="field-label">Access code</span>
           <input type="password" autoComplete="current-password" value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
         </label>
         {error && <p className="error">{error}</p>}
@@ -328,12 +343,11 @@ class ErrorBoundary extends Component<{ children: ReactNode; onSignOut: () => vo
   }
   render() {
     if (!this.state.error) return this.props.children;
-    const msg = this.state.error.message;
-    const wrongKey = msg.includes("Wrong access code");
+    const wrongKey = this.state.error.message.includes("Wrong access code");
     return (
-      <div className="tint tint-warn">
-        <p className="tint-label">{wrongKey ? "Access code changed" : "Something broke on this page"}</p>
-        <p>{wrongKey ? "Sign in again with the new code." : msg}</p>
+      <div className="empty">
+        <p className="empty-title">{wrongKey ? "Your access code changed" : "Something broke on this page"}</p>
+        <p className="muted">{wrongKey ? "Sign in again with the new code." : this.state.error.message}</p>
         <div className="row">
           <button className="btn" onClick={() => this.setState({ error: null })}>
             Try again
@@ -347,4 +361,9 @@ class ErrorBoundary extends Component<{ children: ReactNode; onSignOut: () => vo
       </div>
     );
   }
+}
+
+// Kept for pages that want to open the capture sheet
+export function useOpenCapture() {
+  return useUI().openCapture;
 }

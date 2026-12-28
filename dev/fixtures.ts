@@ -1,100 +1,93 @@
-// Sample data for `npm run mock`. Dates are generated relative to today so the preview always looks current.
-const tz = "America/New_York";
-const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
+// Sample data for `npm run mock`. Dates are relative to today so the preview always looks current.
+const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
 const add = (n: number) => {
   const d = new Date(today + "T12:00:00Z");
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 };
 const iso = new Date().toISOString();
+let n = 0;
 
-const task = (id: string, title: string, area: string, due: string | undefined, extra: Record<string, unknown> = {}) => ({
-  _id: id,
-  _creationTime: Date.now(),
+const todo = (title: string, area: string, extra: Record<string, unknown> = {}) => ({
+  _id: `t${++n}`,
+  _creationTime: Date.now() - n * 1000,
   title,
-  area,
-  due_date: due,
-  duration_minutes: 30,
-  priority: "normal",
   notes: "",
+  area,
   status: "open",
-  pushed_count: 0,
+  someday: false,
+  inbox: false,
+  estimate: 30,
+  priority: "normal",
+  order: n,
+  focus: false,
+  pushed: 0,
   created_at: iso,
   ...extra,
 });
 
 export const fixtures = {
-  tasks: [
-    task("t1", "Follow up with Lambo's Garage Door", "beyond_belief", today, { priority: "high" }),
-    task("t2", "Send outreach batch", "beyond_belief", today, { recurrence: { every: "week", weekdays: [1] }, duration_minutes: 60 }),
-    task("t3", "Buy Christmas gift for Lauren", "family", add(1), { duration_minutes: 60 }),
-    task("t4", "Apply to two design lead roles", "job_hunt", today, { duration_minutes: 45 }),
-    task("t5", "Review Kim's homepage before handoff", "bentobox", today),
-    task("t6", "Call the HVAC company about the upstairs vent", "house", add(-2), { pushed_count: 3 }),
-    task("t7", "Update portfolio case study", "job_hunt", undefined, { priority: "high" }),
-    task("t8", "Hang the hallway shelves", "house", add(5), { duration_minutes: 120 }),
-    task("t9", "Book the kids' holiday photos", "family", add(3)),
+  areas: [
+    { _id: "a1", key: "bentobox", name: "BentoBox", color: "#5146e5", about: "Day job", order: 0 },
+    { _id: "a2", key: "beyond_belief", name: "Beyond Belief", color: "#059669", about: "Freelance studio", order: 1 },
+    { _id: "a3", key: "job_hunt", name: "Job hunt", color: "#ea580c", about: "Finding a new job", order: 2 },
+    { _id: "a4", key: "house", name: "House", color: "#b45309", about: "The house", order: 3 },
+    { _id: "a5", key: "family", name: "Family", color: "#db2777", about: "Lauren and the kids", order: 4 },
+    { _id: "a6", key: "personal", name: "Personal", color: "#52525b", about: "Just me", order: 5 },
   ],
-  done: [
-    task("d1", "Invoice for the October maintenance retainer", "beyond_belief", undefined, { status: "done", completed_on: today }),
+  todos: [
+    todo("Send Lambo's Garage Door the homepage revisions", "beyond_belief", { when: today, focus: true, priority: "high", due: today, estimate: 60, steps: [{ text: "Export new hero", done: true }, { text: "Write change notes", done: false }, { text: "Email Tony", done: false }] }),
+    todo("Interview with Northwind for design lead", "job_hunt", { when: today, focus: true, due: today, due_time: "13:30", estimate: 60 }),
+    todo("Finish the Duda feature comparison deck", "bentobox", { when: today, focus: true, estimate: 120, notes: "Slides 4 to 9 still need screenshots" }),
+    todo("Call the HVAC company about the upstairs vent", "house", { when: today, pushed: 3, estimate: 15 }),
+    todo("Order Rory's golf lesson package", "family", { when: today, estimate: 15 }),
+    todo("Review Kim's homepage before handoff", "bentobox", { when: today, estimate: 30 }),
+    todo("Buy Christmas gift for Lauren", "family", { when: add(1), estimate: 60, priority: "high" }),
+    todo("Send outreach batch to 10 turf companies", "beyond_belief", { when: add(1), recurrence: { every: "week", weekdays: [1] }, estimate: 60 }),
+    todo("Update portfolio case study for CartIQ", "job_hunt", { when: add(2), estimate: 120 }),
+    todo("Pay the water bill", "house", { due: add(4), estimate: 5 }),
+    todo("Hang the hallway shelves", "house", { when: add(5), estimate: 120 }),
+    todo("Book family photos", "family", { estimate: 15 }),
+    todo("Draft Beyond Belief pricing page", "beyond_belief", { estimate: 60 }),
+    todo("Research Bambu Lab P2S filament", "personal", { someday: true, estimate: 30 }),
+    todo("Learn to make a proper old fashioned", "personal", { someday: true }),
+    todo("Look into that thing Mike mentioned", "inbox", { inbox: true, estimate: 15 }),
+    todo("Check if the warranty covers the dishwasher", "inbox", { inbox: true, estimate: 15 }),
   ],
-  plan: {
-    greeting: "Heavy BentoBox morning, then a clear evening for Beyond Belief outreach.",
-    top3: [
-      "Get the Lambo's follow-up out before 9",
-      "Three hours of focused BentoBox design work",
-      "Send this week's outreach batch",
-    ],
-    blocks: [
-      { start: "07:00", end: "08:00", area: "family", title: "Breakfast with the family", fixed: false },
-      { start: "08:00", end: "08:20", area: "beyond_belief", title: "Follow up with Lambo's Garage Door", task_id: "t1", fixed: false },
-      { start: "08:30", end: "09:00", area: "personal", title: "Commute and coffee", fixed: false },
-      { start: "09:00", end: "09:30", area: "bentobox", title: "Design team standup", fixed: true },
-      { start: "09:30", end: "11:30", area: "bentobox", title: "BentoBox focus", fixed: false },
-      { start: "11:30", end: "12:00", area: "bentobox", title: "Review Kim's homepage before handoff", task_id: "t5", fixed: false },
-      { start: "12:00", end: "12:45", area: "personal", title: "Lunch", fixed: false },
-      { start: "12:45", end: "13:45", area: "bentobox", title: "BentoBox focus", fixed: false },
-      { start: "14:00", end: "14:45", area: "bentobox", title: "Customer call: menu page redesign", fixed: true },
-      { start: "14:45", end: "17:30", area: "bentobox", title: "BentoBox flex", fixed: false },
-      { start: "17:30", end: "20:00", area: "family", title: "Dinner, play time and bedtime", fixed: false },
-      { start: "20:30", end: "21:15", area: "beyond_belief", title: "Send outreach batch", task_id: "t2", fixed: false },
-      { start: "21:15", end: "21:45", area: "job_hunt", title: "Apply to two design lead roles", task_id: "t4", fixed: false },
-    ],
-    push: [{ title: "Call the HVAC company about the upstairs vent", task_id: "t6", suggest: "Wednesday lunch, or drop it" }],
-    heads_up: [
-      "The HVAC call has been pushed 3 times. Commit to Wednesday or drop it.",
-      "Buy Lauren's Christmas gift is due tomorrow.",
-    ],
-    bento_note: "BentoBox focus set to 3h (estimate). Say 'bento 3h' to adjust.",
-  },
+  done: [todo("Invoice the October maintenance retainer", "beyond_belief", { status: "done", completed_on: today, when: today })],
   lists: [
-    { _id: "l1", list: "Christmas gifts for Lauren", text: "Rain boots", area: "family", notes: "She mentioned the tall olive ones", status: "open", created_at: iso },
-    { _id: "l2", list: "Christmas gifts for Lauren", text: "Cozy robe", area: "family", notes: "", status: "open", created_at: iso },
-    { _id: "l3", list: "House supplies", text: "Furnace filters", area: "house", notes: "16x25x1", status: "open", created_at: iso },
-    { _id: "l4", list: "House supplies", text: "Outdoor extension cord", area: "house", notes: "", status: "open", created_at: iso },
-    { _id: "l5", list: "Christmas gifts for Lauren", text: "Candle set", area: "family", notes: "", status: "done", created_at: iso, completed_on: add(-3) },
+    { _id: "l1", list: "Christmas gifts for Lauren", text: "Rain boots", notes: "The tall olive ones", area: "family", status: "open", created_at: iso },
+    { _id: "l2", list: "Christmas gifts for Lauren", text: "Cozy robe", notes: "", area: "family", status: "open", created_at: iso },
+    { _id: "l3", list: "Groceries", text: "Coffee beans", notes: "", area: "family", status: "open", created_at: iso },
+    { _id: "l4", list: "Groceries", text: "Lemons", notes: "", area: "family", status: "open", created_at: iso },
+    { _id: "l5", list: "Groceries", text: "Rye whiskey", notes: "", area: "personal", status: "open", created_at: iso },
+    { _id: "l6", list: "House supplies", text: "Furnace filters", notes: "16x25x1", area: "house", status: "open", created_at: iso },
   ],
+  listsDone: [{ _id: "l7", list: "Christmas gifts for Lauren", text: "Candle set", notes: "", area: "family", status: "done", created_at: iso, completed_on: add(-2) }],
   notes: [
-    { _id: "n1", text: "Lauren's shoe size is 8", area: "family", created_at: iso },
-    { _id: "n2", text: "Furnace filter size: 16x25x1", area: "house", created_at: iso },
+    { _id: "n1", text: "Lauren's shoe size is 8", area: "family", pinned: true, created_at: iso },
+    { _id: "n2", text: "Furnace filter size is 16x25x1", area: "house", pinned: false, created_at: iso },
+    { _id: "n3", text: "Tony at Lambo's prefers texts over email", area: "beyond_belief", pinned: false, created_at: iso },
   ],
   captures: [
-    { _id: "c1", summary: "Reminder to buy Lauren's Christmas gift tomorrow, and rain boots added to her Christmas list.", note: "remind me tomorrow I need to buy a Christmas gift for Lauren and she said she wants rain boots put that on her Christmas list", source: "action-button", at: iso, result: "Filed: Buy Christmas gift for Lauren (Family, Tue), Rain boots on Christmas gifts for Lauren" },
-    { _id: "c2", note: "finished the invoice for the October retainer", source: "web", at: iso, result: "Filed: Invoice for the October maintenance retainer marked done" },
+    { _id: "c1", text: "remind me tomorrow I need to buy a christmas gift for lauren and she wants rain boots put that on her list", source: "action-button", at: iso, summary: "Reminder to buy Lauren's gift tomorrow, plus rain boots on her Christmas list.", result: "Added: Buy Christmas gift for Lauren (Family, Tue)" },
   ],
-  rules: [{ _id: "r1", rule: "Never schedule job hunt after 10 pm", active: true, added: add(-4) }],
-  names: [{ _id: "k1", name: "Lambo's Garage Door", area: "beyond_belief", note: "prospect" }],
-  base_schedule:
-    "- Wake around 7:00. Breakfast with the family until 8:00.\n- BentoBox hours on weekdays: 9:00-17:30.\n- Beyond Belief work: 20:30-22:00 on weekdays.\n- Protected family time: 17:30-20:00.",
-  week: {
-    start: add(-6),
-    end: today,
-    done_count: 23,
-    done_by_area: { bentobox: 9, beyond_belief: 6, family: 4, house: 2, job_hunt: 2 },
-    done_titles: [],
-    planned_minutes_by_area: { bentobox: 1260, family: 840, beyond_belief: 330, personal: 300, job_hunt: 150, house: 90 },
-    bento_hours: 14.5,
-    pushed: [{ title: "Call the HVAC company about the upstairs vent", area: "house", pushed_count: 3 }],
-    days: [-6, -5, -4, -3, -2, -1].map((n, i) => ({ date: add(n), done_count: [2, 4, 5, 3, 6, 2][i], minutes_by_area: {} })),
+  todayPlan: {
+    _id: "p1",
+    date: today,
+    summary: "Interview at 1:30 is the anchor. Get the Lambo's revisions out this morning and keep the deck moving after.",
+    changes: ["Moved hallway shelves to Saturday", "Pulled the HVAC call into today, it's been pushed 3 times"],
+    planned_at: iso,
+  },
+  settings: {
+    capacity: 180,
+    weekend_capacity: 180,
+    about: "Work 8 to 4:30. Family time after. Beyond Belief once the kids are down.",
+    rules: [{ _id: "r1", rule: "Gift shopping goes under Family", active: true, added: today }],
+    names: [{ _id: "k1", name: "Lambo's Garage Door", area: "beyond_belief" }],
+    transcription: true,
+    inboxUrl: "https://example.convex.site/inbox",
+    audioUrl: "https://example.convex.site/inbox/audio",
+    connectorUrl: "https://example.convex.site/mcp/••••••",
   },
 };

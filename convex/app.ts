@@ -1,13 +1,26 @@
-// Everything the web app calls. Every function takes the access code and checks it first.
+// Everything the web app calls. Each function takes the access code and checks it first.
 import { action, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
-import { activeRules, addDays, assertKey, baseSchedule, completeTask, dayData, DEFAULT_SCHEDULE, openTasks, weekStats } from "./lib";
-import { eventsOn, type CalEvent } from "./google";
+import {
+  assertKey,
+  clean,
+  completeTodo,
+  DEFAULT_SETTINGS,
+  ensureAreas,
+  getAreas,
+  getSettings,
+  isDate,
+  isTime,
+  nyNow,
+  openTodos,
+} from "./lib";
+import { recurrence, step } from "./schema";
+import { canTranscribe, transcribe } from "./transcribe";
+import type { Proposal } from "./inbox";
 
 const key = v.string();
 
-/** Login check that never throws, so the app can show a friendly message. */
 export const check = query({
   args: { key },
   handler: async (_ctx, args) => {
@@ -16,83 +29,48 @@ export const check = query({
   },
 });
 
-export const today = query({
-  args: { key, date: v.string() },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    const plan = await ctx.db
-      .query("daily_plans")
-      .withIndex("by_date", (q) => q.eq("date", args.date))
-      .unique();
-    const done = await ctx.db
-      .query("tasks")
-      .withIndex("by_completed", (q) => q.eq("completed_on", args.date))
-      .collect();
-    const { due } = await dayData(ctx, args.date);
-    return {
-      plan: plan?.plan_json ? (JSON.parse(plan.plan_json) as unknown) : null,
-      bento_hours: plan?.bento_hours ?? null,
-      bento_confirmed: plan?.bento_confirmed ?? false,
-      recap: plan?.recap ?? null,
-      weekly: plan?.weekly ?? null,
-      updated_at: plan?.updated_at ?? null,
-      checkin: plan?.checkin ?? null,
-      due,
-      done: done.map((t) => ({ id: t._id, title: t.title, area: t.area })),
-    };
-  },
-});
-
-/** Sidebar counts: open tasks by area, lists, notes, and whether today and tomorrow are planned. */
-export const counts = query({
-  args: { key, date: v.string() },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    const open = await openTasks(ctx);
-    const byArea: Record<string, number> = {};
-    for (const t of open) byArea[t.area] = (byArea[t.area] ?? 0) + 1;
+/** One subscription for the whole app: open tasks, today's done, areas, lists, plans. */
+export const home = query({
+  args: { key, today: v.string(), tomorrow: v.string() },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    const todos = await openTodos(ctx);
+    const doneToday = await ctx.db
+      .query("todos")
+      .withIndex("by_completed_on", (q) => q.eq("completed_on", a.today))
+      .take(200);
     const items = await ctx.db
       .query("list_items")
-      .withIndex("by_status", (q) => q.eq("status", "open"))
-      .collect();
+      .withIndex("by_status_and_list", (q) => q.eq("status", "open"))
+      .take(1000);
     const lists: Record<string, number> = {};
     for (const i of items) lists[i.list] = (lists[i.list] ?? 0) + 1;
     const plan = async (date: string) =>
-      !!(await ctx.db
-        .query("daily_plans")
+      await ctx.db
+        .query("day_plans")
         .withIndex("by_date", (q) => q.eq("date", date))
-        .unique())?.plan_json;
+        .unique();
     return {
-      open: open.length,
-      due_today: open.filter((t) => t.due_date && t.due_date <= args.date).length,
-      by_area: byArea,
-      list_items: items.length,
+      todos,
+      doneToday,
+      areas: await getAreas(ctx),
       lists: Object.entries(lists)
         .map(([name, count]) => ({ name, count }))
-        .sort((a, b) => a.name.localeCompare(b.name)),
-      notes: (await ctx.db.query("notes").collect()).length,
-      today_planned: await plan(args.date),
-      tomorrow_planned: await plan(addDays(args.date, 1)),
+        .sort((x, y) => x.name.localeCompare(y.name)),
+      todayPlan: await plan(a.today),
+      tomorrowPlan: await plan(a.tomorrow),
+      transcription: canTranscribe(),
     };
   },
 });
 
-export const tasks = query({
+export const logbook = query({
   args: { key },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    return openTasks(ctx);
-  },
-});
-
-/** Recently completed tasks, newest first. */
-export const completed = query({
-  args: { key },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
+  handler: async (ctx, a) => {
+    assertKey(a.key);
     return ctx.db
-      .query("tasks")
-      .withIndex("by_completed", (q) => q.gt("completed_on", ""))
+      .query("todos")
+      .withIndex("by_completed_on", (q) => q.gt("completed_on", ""))
       .order("desc")
       .take(300);
   },
@@ -100,180 +78,364 @@ export const completed = query({
 
 export const lists = query({
   args: { key },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
+  handler: async (ctx, a) => {
+    assertKey(a.key);
     const open = await ctx.db
       .query("list_items")
-      .withIndex("by_status", (q) => q.eq("status", "open"))
-      .collect();
+      .withIndex("by_status_and_list", (q) => q.eq("status", "open"))
+      .take(1000);
     const done = await ctx.db
       .query("list_items")
-      .withIndex("by_status", (q) => q.eq("status", "done"))
+      .withIndex("by_status_and_list", (q) => q.eq("status", "done"))
       .order("desc")
-      .take(50);
+      .take(100);
     return { open, done };
   },
 });
 
 export const notes = query({
   args: { key },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    return ctx.db.query("notes").order("desc").take(200);
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    return ctx.db.query("notes").order("desc").take(500);
   },
 });
 
 export const captures = query({
   args: { key },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    return ctx.db.query("captures").order("desc").take(30);
-  },
-});
-
-export const week = query({
-  args: { key, end: v.string() },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    return weekStats(ctx, args.end);
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    return ctx.db.query("captures").order("desc").take(40);
   },
 });
 
 export const settings = query({
   args: { key },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    const s = await getSettings(ctx);
+    const site = process.env.CONVEX_SITE_URL ?? "";
     return {
-      base_schedule: await baseSchedule(ctx),
-      default_schedule: DEFAULT_SCHEDULE,
-      rules: await activeRules(ctx),
-      names: await ctx.db.query("known_names").collect(),
+      capacity: s.capacity,
+      weekend_capacity: s.weekend_capacity,
+      about: s.about,
+      areas: await getAreas(ctx),
+      rules: await ctx.db
+        .query("rules")
+        .withIndex("by_active", (q) => q.eq("active", true))
+        .take(200),
+      names: await ctx.db.query("names").take(500),
+      transcription: canTranscribe(),
+      inboxUrl: `${site}/inbox`,
+      audioUrl: `${site}/inbox/audio`,
+      connectorUrl: process.env.MCP_SECRET ? `${site}/mcp/${process.env.MCP_SECRET}` : null,
     };
   },
 });
 
-// ---------- Changes ----------
+// ---------- Tasks ----------
+
+const whenArg = v.optional(v.union(v.string(), v.null())); // date, "someday", or null to clear
+
+export const addTodo = mutation({
+  args: { key, title: v.string(), area: v.optional(v.string()), when: whenArg, list: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    await ensureAreas(ctx);
+    const title = a.title.trim();
+    if (!title) return;
+    await ctx.db.insert("todos", {
+      title,
+      notes: "",
+      area: a.area ?? "inbox",
+      status: "open",
+      when: isDate(a.when) ? a.when : undefined,
+      when_by: isDate(a.when) ? "chris" : undefined,
+      someday: a.when === "someday",
+      inbox: !a.area,
+      estimate: 30,
+      priority: "normal",
+      order: Date.now(),
+      focus: false,
+      pushed: 0,
+      created_at: new Date().toISOString(),
+    });
+  },
+});
+
+export const updateTodo = mutation({
+  args: {
+    key,
+    id: v.id("todos"),
+    title: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    area: v.optional(v.string()),
+    when: whenArg,
+    due: v.optional(v.union(v.string(), v.null())),
+    due_time: v.optional(v.union(v.string(), v.null())),
+    estimate: v.optional(v.number()),
+    priority: v.optional(v.union(v.literal("high"), v.literal("normal"), v.literal("low"))),
+    recurrence: v.optional(v.union(recurrence, v.null())),
+    focus: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { key: k, id, when, due, due_time, recurrence: rec, area, ...rest }) => {
+    assertKey(k);
+    const patch: Record<string, unknown> = clean(rest);
+    if (area !== undefined) Object.assign(patch, { area, inbox: area === "inbox" });
+    if (when !== undefined) {
+      if (when === "someday") Object.assign(patch, { someday: true, when: undefined, focus: false });
+      else if (isDate(when)) Object.assign(patch, { someday: false, when, when_by: "chris" });
+      else Object.assign(patch, { someday: false, when: undefined, focus: false });
+    }
+    if (due !== undefined) patch.due = isDate(due) ? due : undefined;
+    if (due_time !== undefined) patch.due_time = isTime(due_time) ? due_time : undefined;
+    if (rec !== undefined) patch.recurrence = rec ?? undefined;
+    await ctx.db.patch(id, patch);
+  },
+});
+
+export const setSteps = mutation({
+  args: { key, id: v.id("todos"), steps: v.array(step) },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    await ctx.db.patch(a.id, { steps: a.steps.length ? a.steps : undefined });
+  },
+});
 
 export const complete = mutation({
-  args: { key, id: v.id("tasks"), on: v.string() },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    await completeTask(ctx, args.id, args.on);
+  args: { key, id: v.id("todos"), on: v.string() },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    await completeTodo(ctx, a.id, a.on);
   },
 });
 
 export const reopen = mutation({
-  args: { key, id: v.id("tasks") },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    await ctx.db.patch(args.id, { status: "open", completed_on: undefined });
+  args: { key, id: v.id("todos") },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    await ctx.db.patch(a.id, { status: "open", completed_on: undefined });
   },
 });
 
-export const reschedule = mutation({
-  args: { key, id: v.id("tasks"), due_date: v.optional(v.string()) },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    await ctx.db.patch(args.id, { due_date: args.due_date });
+export const removeTodo = mutation({
+  args: { key, id: v.id("todos") },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    await ctx.db.delete(a.id);
   },
 });
 
-export const removeTask = mutation({
-  args: { key, id: v.id("tasks") },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    await ctx.db.delete(args.id);
+/** Drag order within a view: ids in their new order. */
+export const reorder = mutation({
+  args: { key, ids: v.array(v.id("todos")) },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    for (const [i, id] of a.ids.entries()) await ctx.db.patch(id, { order: i });
+  },
+});
+
+// ---------- Lists and notes ----------
+
+export const addListItem = mutation({
+  args: { key, list: v.string(), text: v.string(), area: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    const text = a.text.trim();
+    if (!text) return;
+    const same = await ctx.db
+      .query("list_items")
+      .withIndex("by_status_and_list", (q) => q.eq("status", "open").eq("list", a.list))
+      .first();
+    await ctx.db.insert("list_items", {
+      list: a.list.trim() || "Misc",
+      text,
+      notes: "",
+      area: a.area ?? same?.area ?? "personal",
+      status: "open",
+      created_at: new Date().toISOString(),
+    });
   },
 });
 
 export const setListItem = mutation({
   args: { key, id: v.id("list_items"), done: v.boolean(), on: v.string() },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    await ctx.db.patch(args.id, args.done ? { status: "done", completed_on: args.on } : { status: "open", completed_on: undefined });
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    await ctx.db.patch(a.id, a.done ? { status: "done", completed_on: a.on } : { status: "open", completed_on: undefined });
   },
 });
 
 export const removeListItem = mutation({
   args: { key, id: v.id("list_items") },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    await ctx.db.delete(args.id);
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    await ctx.db.delete(a.id);
+  },
+});
+
+export const addNote = mutation({
+  args: { key, text: v.string(), area: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    if (!a.text.trim()) return;
+    await ctx.db.insert("notes", { text: a.text.trim(), area: a.area ?? "personal", pinned: false, created_at: new Date().toISOString() });
+  },
+});
+
+export const updateNote = mutation({
+  args: { key, id: v.id("notes"), text: v.optional(v.string()), area: v.optional(v.string()), pinned: v.optional(v.boolean()) },
+  handler: async (ctx, { key: k, id, ...rest }) => {
+    assertKey(k);
+    await ctx.db.patch(id, clean(rest));
   },
 });
 
 export const removeNote = mutation({
   args: { key, id: v.id("notes") },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    await ctx.db.delete(args.id);
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    await ctx.db.delete(a.id);
   },
 });
 
-export const saveSchedule = mutation({
-  args: { key, text: v.string() },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
+// ---------- Settings ----------
+
+export const saveArea = mutation({
+  args: { key, id: v.optional(v.id("areas")), name: v.string(), color: v.string(), about: v.string() },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    await ensureAreas(ctx);
+    const name = a.name.trim();
+    if (!name) return;
+    if (a.id) {
+      await ctx.db.patch(a.id, { name, color: a.color, about: a.about });
+      return;
+    }
+    const all = await ctx.db.query("areas").take(50);
+    let slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "area";
+    while (all.some((x) => x.key === slug) || slug === "inbox") slug += "_2";
+    await ctx.db.insert("areas", { key: slug, name, color: a.color, about: a.about, order: all.length });
+  },
+});
+
+/** Removing an area sends its open tasks to the inbox; nothing is deleted. */
+export const removeArea = mutation({
+  args: { key, id: v.id("areas") },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    const area = await ctx.db.get(a.id);
+    if (!area) return;
+    for (const t of await openTodos(ctx)) if (t.area === area.key) await ctx.db.patch(t._id, { area: "inbox", inbox: true });
+    await ctx.db.delete(a.id);
+  },
+});
+
+export const saveSettings = mutation({
+  args: { key, capacity: v.number(), weekend_capacity: v.number(), about: v.string() },
+  handler: async (ctx, { key: k, ...s }) => {
+    assertKey(k);
     const row = await ctx.db.query("settings").first();
-    if (row) await ctx.db.patch(row._id, { base_schedule: args.text });
-    else await ctx.db.insert("settings", { base_schedule: args.text });
+    if (row) await ctx.db.patch(row._id, s);
+    else await ctx.db.insert("settings", { ...DEFAULT_SETTINGS, ...s });
   },
 });
 
 export const setRule = mutation({
-  args: { key, id: v.id("standing_rules"), active: v.boolean() },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    await ctx.db.patch(args.id, { active: args.active });
+  args: { key, id: v.id("rules"), active: v.boolean() },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    await ctx.db.patch(a.id, { active: a.active });
+  },
+});
+
+export const addRule = mutation({
+  args: { key, rule: v.string() },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    if (a.rule.trim()) await ctx.db.insert("rules", { rule: a.rule.trim(), active: true, added: nyNow().date });
   },
 });
 
 export const removeName = mutation({
-  args: { key, id: v.id("known_names") },
-  handler: async (ctx, args) => {
-    assertKey(args.key);
-    await ctx.db.delete(args.id);
+  args: { key, id: v.id("names") },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    await ctx.db.delete(a.id);
   },
 });
 
-// ---------- Actions ----------
+// ---------- Claude ----------
 
-/** The message box: works exactly like the Action button. */
+/** The capture box and quick add: works like the Action button. */
 export const send = action({
   args: { key, text: v.string(), kind: v.optional(v.string()), list: v.optional(v.string()) },
   handler: async (ctx, { key: k, text, kind, list }): Promise<string> => {
     assertKey(k);
-    return ctx.runAction(internal.inbox.handleNote, {
-      note: text,
+    const r: { message: string } = await ctx.runAction(internal.inbox.handleText, {
+      text,
       source: "web",
       ...(kind ? { kind } : {}),
       ...(list ? { list } : {}),
     });
+    return r.message;
   },
 });
 
-/** Builds or rebuilds the plan for a day (today by default). */
-export const runMorning = action({
-  args: { key, date: v.optional(v.string()), checkin: v.optional(v.string()), bento_hours: v.optional(v.number()) },
-  handler: async (ctx, { key: k, ...rest }): Promise<void> => {
-    assertKey(k);
-    await ctx.runAction(internal.planner.build, rest);
+/** Brain dump: Claude sorts, nothing is saved until Chris commits. */
+export const dump = action({
+  args: { key, text: v.string() },
+  handler: async (ctx, a): Promise<{ summary: string; items: Proposal[] }> => {
+    assertKey(a.key);
+    const r: { summary: string; items?: Proposal[] } = await ctx.runAction(internal.inbox.handleText, {
+      text: a.text,
+      source: "dump",
+      review: true,
+    });
+    return { summary: r.summary, items: r.items ?? [] };
   },
 });
 
-/** A day's events across the connected Google calendars. */
-export const events = action({
+export const commitDump = action({
+  args: { key, text: v.string(), summary: v.string(), items: v.array(v.any()) },
+  handler: async (ctx, a): Promise<string[]> => {
+    assertKey(a.key);
+    const id = await ctx.runMutation(internal.data.logCapture, { text: a.text, source: "dump" });
+    const done: string[] = await ctx.runMutation(internal.data.apply, { today: nyNow().date, items: a.items });
+    await ctx.runMutation(internal.data.setCaptureResult, { id, result: `Saved ${done.length} items`, summary: a.summary });
+    return done;
+  },
+});
+
+export const transcribeAudio = action({
+  args: { key, audio: v.bytes(), mime: v.string() },
+  handler: async (ctx, a): Promise<string> => {
+    assertKey(a.key);
+    const c = await ctx.runQuery(internal.data.context, { today: nyNow().date });
+    return transcribe(a.audio, a.mime, [...c.areas.map((x) => x.name), ...c.names.map((n) => n.name)]);
+  },
+});
+
+export const planDay = action({
   args: { key, date: v.string() },
-  handler: async (_ctx, args): Promise<CalEvent[]> => {
-    assertKey(args.key);
-    return eventsOn(args.date);
+  handler: async (ctx, a): Promise<{ summary: string; count: number }> => {
+    assertKey(a.key);
+    return await ctx.runAction(internal.planner.plan, { date: a.date });
   },
 });
 
-export const runEvening = action({
-  args: { key, weekly: v.optional(v.boolean()) },
-  handler: async (ctx, args): Promise<void> => {
-    assertKey(args.key);
-    await ctx.runAction(internal.evening.evening, args.weekly ? { force: true, weekly: true } : { force: true });
+export const breakdown = action({
+  args: { key, id: v.id("todos") },
+  handler: async (ctx, a): Promise<string[]> => {
+    assertKey(a.key);
+    return await ctx.runAction(internal.assist.breakdown, { id: a.id });
+  },
+});
+
+export const organizeInbox = action({
+  args: { key },
+  handler: async (ctx, a): Promise<number> => {
+    assertKey(a.key);
+    return await ctx.runAction(internal.assist.organizeInbox, {});
   },
 });

@@ -1,244 +1,378 @@
-// Internal reads and writes used by the inbox, planner and evening jobs.
-// None of these are callable from the browser; app.ts holds the public, passcode-checked API.
+// Internal reads and writes behind Claude's sorting and planning. app.ts and mcp.ts hold the public API.
 import { internalMutation, internalQuery } from "./_generated/server";
+import type { MutationCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
-import { activeRules, addDays, clean, completeTask, dayData, openTasks, toMin, weekStats } from "./lib";
+import {
+  addDays,
+  asPriority,
+  brief,
+  clean,
+  completeTodo,
+  ensureAreas,
+  getAreas,
+  getSettings,
+  isDate,
+  isTime,
+  openTodos,
+  weekday,
+} from "./lib";
 
+/** Everything the sorter needs to file a note well. */
 export const context = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const open = await openTasks(ctx);
+  args: { today: v.string() },
+  handler: async (ctx, { today }) => {
+    const open = (await openTodos(ctx))
+      .sort((a, b) => (a.when ?? a.due ?? "9999").localeCompare(b.when ?? b.due ?? "9999"))
+      .slice(0, 150);
     const items = await ctx.db
       .query("list_items")
-      .withIndex("by_status", (q) => q.eq("status", "open"))
-      .collect();
-    const names = await ctx.db.query("known_names").collect();
-    const rules = await activeRules(ctx);
+      .withIndex("by_status_and_list", (q) => q.eq("status", "open"))
+      .take(300);
+    const areas = await getAreas(ctx);
+    const rules = await ctx.db
+      .query("rules")
+      .withIndex("by_active", (q) => q.eq("active", true))
+      .take(100);
+    const settings = await getSettings(ctx);
     return {
-      open_tasks: open.map((t) => ({ id: t._id, title: t.title, area: t.area, due_date: t.due_date ?? null })),
-      open_list_items: items.map((i) => ({ id: i._id, list: i.list, text: i.text })),
-      lists: [...new Set(items.map((i) => i.list))],
-      known_names: names.map((n) => ({ name: n.name, area: n.area, note: n.note ?? null })),
+      today,
+      areas: areas.map((a) => ({ key: a.key, name: a.name, about: a.about })),
+      names: (await ctx.db.query("names").take(300)).map((n) => clean({ name: n.name, area: n.area, note: n.note })),
       rules: rules.map((r) => ({ id: r._id, rule: r.rule })),
+      lists: [...new Set(items.map((i) => i.list))],
+      open_tasks: open.map(brief),
+      open_list_items: items.slice(0, 150).map((i) => ({ id: i._id, list: i.list, text: i.text })),
+      about: settings.about,
+      titles: Object.fromEntries(open.map((t) => [t._id, t.title])) as Record<string, string>,
     };
   },
 });
 
-/** Saves the sorter's items. Events, workload and replan are handled by the caller. */
-export const apply = internalMutation({
-  args: { today: v.string(), items: v.array(v.any()) },
-  handler: async (ctx, { today, items }) => {
-    const now = new Date().toISOString();
-    const saved: Record<string, number> = {};
-    for (const it of items) {
-      const area: string = it.area || "inbox";
-      switch (it.type) {
-        case "task":
-          await ctx.db.insert(
-            "tasks",
-            clean({
-              title: it.title ?? "Untitled",
-              area,
-              due_date: it.due_date,
-              due_time: it.due_time,
-              duration_minutes: it.duration_minutes ?? 30,
-              priority: it.priority ?? "normal",
-              notes: it.notes ?? "",
-              recurrence: it.recurrence?.every
+type Item = Record<string, unknown> & { type: string };
+
+const str = (x: unknown) => (typeof x === "string" && x.trim() ? x.trim() : undefined);
+
+function whenFields(when: unknown, today: string) {
+  if (when === "someday") return { someday: true, when: undefined };
+  if (isDate(when)) return { someday: false, when: when < today ? today : when, when_by: "chris" as const };
+  return { someday: false, when: undefined };
+}
+
+/** Saves the sorter's items. Returns one short label per change, for the review screen and logs. */
+async function applyItems(ctx: MutationCtx, today: string, items: Item[]) {
+  await ensureAreas(ctx);
+  const areaKeys = new Set((await ctx.db.query("areas").take(50)).map((a) => a.key));
+  const now = new Date().toISOString();
+  const area = (x: unknown) => (typeof x === "string" && areaKeys.has(x) ? x : "inbox");
+  const done: string[] = [];
+
+  for (const it of items) {
+    switch (it.type) {
+      case "task": {
+        const a = area(it.area);
+        const w = whenFields(it.when, today);
+        const rec = it.recurrence as { every?: string; weekdays?: number[] | null; monthday?: number | null } | null;
+        const steps = Array.isArray(it.steps) ? (it.steps as unknown[]).filter((x): x is string => typeof x === "string") : [];
+        await ctx.db.insert(
+          "todos",
+          clean({
+            title: str(it.title) ?? "Untitled",
+            notes: str(it.notes) ?? "",
+            area: a,
+            status: "open" as const,
+            ...w,
+            inbox: a === "inbox",
+            due: isDate(it.due) ? it.due : undefined,
+            due_time: isTime(it.due_time) ? it.due_time : undefined,
+            estimate: typeof it.estimate === "number" && it.estimate > 0 ? Math.round(it.estimate) : 30,
+            priority: asPriority(it.priority),
+            recurrence:
+              rec && ["day", "week", "month"].includes(rec.every ?? "")
                 ? clean({
-                    every: it.recurrence.every,
-                    weekdays: it.recurrence.weekdays?.length ? it.recurrence.weekdays : undefined,
-                    monthday: it.recurrence.monthday,
+                    every: rec.every as "day" | "week" | "month",
+                    weekdays: rec.weekdays?.length ? rec.weekdays : undefined,
+                    monthday: rec.monthday ?? undefined,
                   })
                 : undefined,
-              status: "open",
-              pushed_count: 0,
-              created_at: now,
-            }) as any,
-          );
-          break;
-        case "list_item":
-          await ctx.db.insert("list_items", {
-            list: it.list || "Misc",
-            text: it.title ?? "Untitled",
-            area,
-            notes: it.notes ?? "",
-            status: "open",
+            steps: steps.length ? steps.map((text) => ({ text, done: false })) : undefined,
+            order: Date.now(),
+            focus: false,
+            pushed: 0,
             created_at: now,
-          });
-          break;
-        case "done": {
-          const tid = it.task_id ? ctx.db.normalizeId("tasks", it.task_id) : null;
-          const lid = it.list_item_id ? ctx.db.normalizeId("list_items", it.list_item_id) : null;
-          if (tid) await completeTask(ctx, tid, today);
-          else if (lid) await ctx.db.patch(lid, { status: "done", completed_on: today });
-          else
-            await ctx.db.insert("tasks", {
-              title: it.title ?? "Done",
-              area,
-              duration_minutes: it.duration_minutes ?? 30,
-              priority: "normal",
-              notes: it.notes ?? "",
-              status: "done",
-              pushed_count: 0,
-              created_at: now,
-              completed_on: today,
-            });
-          break;
-        }
-        case "note":
-          await ctx.db.insert("notes", {
-            text: it.notes ? `${it.title}: ${it.notes}` : (it.title ?? ""),
-            area,
+          }),
+        );
+        done.push(`Task: ${str(it.title) ?? "Untitled"}`);
+        break;
+      }
+      case "list_item": {
+        const list = str(it.list) ?? "Misc";
+        await ctx.db.insert("list_items", {
+          list,
+          text: str(it.title) ?? "Untitled",
+          notes: str(it.notes) ?? "",
+          area: area(it.area),
+          status: "open",
+          created_at: now,
+        });
+        done.push(`${list}: ${str(it.title)}`);
+        break;
+      }
+      case "note":
+        await ctx.db.insert("notes", { text: str(it.title) ?? "", area: area(it.area), pinned: false, created_at: now });
+        done.push(`Note: ${str(it.title)}`);
+        break;
+      case "done": {
+        const tid = typeof it.task_id === "string" ? ctx.db.normalizeId("todos", it.task_id) : null;
+        const lid = typeof it.list_item_id === "string" ? ctx.db.normalizeId("list_items", it.list_item_id) : null;
+        if (tid) {
+          const t = await ctx.db.get(tid);
+          await completeTodo(ctx, tid, today);
+          done.push(`Done: ${t?.title ?? str(it.title)}`);
+        } else if (lid) {
+          await ctx.db.patch(lid, { status: "done", completed_on: today });
+          done.push(`Checked off: ${str(it.title)}`);
+        } else {
+          await ctx.db.insert("todos", {
+            title: str(it.title) ?? "Done",
+            notes: "",
+            area: area(it.area),
+            status: "done",
+            someday: false,
+            inbox: false,
+            estimate: 30,
+            priority: "normal",
+            order: Date.now(),
+            focus: false,
+            pushed: 0,
             created_at: now,
+            completed_on: today,
           });
-          break;
-        case "name": {
-          if (!it.name) continue;
-          const found = await ctx.db
-            .query("known_names")
-            .withIndex("by_name", (q) => q.eq("name", it.name))
-            .unique();
-          const row = clean({ name: it.name as string, area, note: it.notes || undefined });
-          if (found) await ctx.db.patch(found._id, row);
-          else await ctx.db.insert("known_names", row);
-          break;
+          done.push(`Logged: ${str(it.title)}`);
         }
-        case "rule":
-          if (it.rule_action === "remove") {
-            const rid = it.rule_id ? ctx.db.normalizeId("standing_rules", it.rule_id) : null;
-            if (rid) await ctx.db.patch(rid, { active: false });
-          } else if (it.rule) {
-            await ctx.db.insert("standing_rules", { rule: it.rule, active: true, added: today });
-          }
-          break;
-        default:
-          continue;
+        break;
       }
-      saved[it.type] = (saved[it.type] ?? 0) + 1;
-    }
-    return { saved };
-  },
-});
-
-export const day = internalQuery({
-  args: { date: v.string() },
-  handler: (ctx, { date }) => dayData(ctx, date),
-});
-
-export const getPlan = internalQuery({
-  args: { date: v.string() },
-  handler: (ctx, { date }) =>
-    ctx.db
-      .query("daily_plans")
-      .withIndex("by_date", (q) => q.eq("date", date))
-      .unique(),
-});
-
-export const savePlan = internalMutation({
-  args: {
-    date: v.string(),
-    plan_json: v.optional(v.string()),
-    context: v.optional(v.string()),
-    bento_hours: v.optional(v.number()),
-    bento_confirmed: v.optional(v.boolean()),
-    recap: v.optional(v.string()),
-    weekly: v.optional(v.string()),
-    checkin: v.optional(v.string()),
-  },
-  handler: async (ctx, a) => {
-    const updated_at = new Date().toISOString();
-    const found = await ctx.db
-      .query("daily_plans")
-      .withIndex("by_date", (q) => q.eq("date", a.date))
-      .unique();
-    if (found) {
-      await ctx.db.patch(found._id, { ...a, updated_at });
-      return found._id;
-    }
-    return ctx.db.insert("daily_plans", {
-      plan_json: "",
-      context: "",
-      bento_hours: 0,
-      bento_confirmed: false,
-      ...a,
-      updated_at,
-    });
-  },
-});
-
-/** Moves unfinished tasks due on or before `date` to the next day and counts the push. */
-export const rollover = internalMutation({
-  args: { date: v.string() },
-  handler: async (ctx, { date }) => {
-    const to = addDays(date, 1);
-    const moved: string[] = [];
-    for (const t of await openTasks(ctx)) {
-      if (t.due_date && t.due_date <= date) {
-        await ctx.db.patch(t._id, { due_date: to, pushed_count: t.pushed_count + 1 });
-        moved.push(t.title);
+      case "update": {
+        const tid = typeof it.task_id === "string" ? ctx.db.normalizeId("todos", it.task_id) : null;
+        const t = tid ? await ctx.db.get(tid) : null;
+        if (!tid || !t) continue;
+        const patch: Record<string, unknown> = {};
+        if (str(it.title)) patch.title = str(it.title);
+        if (str(it.notes)) patch.notes = t.notes ? `${t.notes}\n${str(it.notes)}` : str(it.notes);
+        if (typeof it.area === "string" && areaKeys.has(it.area)) Object.assign(patch, { area: it.area, inbox: false });
+        if (it.when !== undefined && it.when !== null) Object.assign(patch, whenFields(it.when, today));
+        if (isDate(it.due)) patch.due = it.due;
+        if (isTime(it.due_time)) patch.due_time = it.due_time;
+        if (typeof it.estimate === "number" && it.estimate > 0) patch.estimate = Math.round(it.estimate);
+        if (it.priority) patch.priority = asPriority(it.priority);
+        await ctx.db.patch(tid, patch);
+        done.push(`Changed: ${t.title}`);
+        break;
       }
-    }
-    return { moved };
-  },
-});
-
-/** Closes out a day: what got done and how the plan's time split across areas. */
-export const saveLog = internalMutation({
-  args: { date: v.string() },
-  handler: async (ctx, { date }) => {
-    const done = await ctx.db
-      .query("tasks")
-      .withIndex("by_completed", (q) => q.eq("completed_on", date))
-      .collect();
-    const plan = await ctx.db
-      .query("daily_plans")
-      .withIndex("by_date", (q) => q.eq("date", date))
-      .unique();
-    const minutes: Record<string, number> = {};
-    if (plan?.plan_json) {
-      const blocks = (JSON.parse(plan.plan_json).blocks ?? []) as { start: string; end: string; area: string }[];
-      for (const b of blocks) {
-        const m = toMin(b.end) - toMin(b.start);
-        if (m > 0) minutes[b.area] = (minutes[b.area] ?? 0) + m;
+      case "drop": {
+        const tid = typeof it.task_id === "string" ? ctx.db.normalizeId("todos", it.task_id) : null;
+        const t = tid ? await ctx.db.get(tid) : null;
+        if (!tid || !t) continue;
+        await ctx.db.delete(tid);
+        done.push(`Removed: ${t.title}`);
+        break;
       }
+      case "name": {
+        const name = str(it.name);
+        if (!name) continue;
+        const found = await ctx.db
+          .query("names")
+          .withIndex("by_name", (q) => q.eq("name", name))
+          .unique();
+        const row = clean({ name, area: area(it.area), note: str(it.notes) });
+        if (found) await ctx.db.patch(found._id, row);
+        else await ctx.db.insert("names", row);
+        done.push(`Remembered: ${name}`);
+        break;
+      }
+      case "rule":
+        if (it.rule_action === "remove") {
+          const rid = typeof it.rule_id === "string" ? ctx.db.normalizeId("rules", it.rule_id) : null;
+          if (rid) await ctx.db.patch(rid, { active: false });
+          done.push("Rule turned off");
+        } else if (str(it.rule)) {
+          await ctx.db.insert("rules", { rule: str(it.rule)!, active: true, added: today });
+          done.push(`Rule: ${str(it.rule)}`);
+        }
+        break;
+      default:
+        continue;
     }
-    const doneByArea: Record<string, number> = {};
-    for (const t of done) doneByArea[t.area] = (doneByArea[t.area] ?? 0) + 1;
-    const row = {
-      date,
-      done_count: done.length,
-      done_by_area: JSON.stringify(doneByArea),
-      minutes_by_area: JSON.stringify(minutes),
-      bento_hours: plan?.bento_hours ?? 0,
-    };
-    const found = await ctx.db
-      .query("daily_log")
-      .withIndex("by_date", (q) => q.eq("date", date))
-      .unique();
-    if (found) await ctx.db.patch(found._id, row);
-    else await ctx.db.insert("daily_log", row);
-    return {
-      done: done.map((t) => ({ title: t.title, area: t.area })),
-      planned_minutes_by_area: minutes,
-      bento_hours: row.bento_hours,
-    };
-  },
-});
+  }
+  return done;
+}
 
-export const week = internalQuery({
-  args: { end: v.string() },
-  handler: (ctx, { end }) => weekStats(ctx, end),
+export const apply = internalMutation({
+  args: { today: v.string(), items: v.array(v.any()) },
+  handler: (ctx, { today, items }) => applyItems(ctx, today, items as Item[]),
 });
 
 export const logCapture = internalMutation({
-  args: { note: v.string(), source: v.string(), at: v.string() },
-  handler: (ctx, a) => ctx.db.insert("captures", a),
+  args: { text: v.string(), source: v.string() },
+  handler: (ctx, { text, source }) => ctx.db.insert("captures", { text, source, at: new Date().toISOString() }),
 });
 
 export const setCaptureResult = internalMutation({
   args: { id: v.id("captures"), result: v.string(), summary: v.optional(v.string()) },
   handler: async (ctx, { id, result, summary }) => {
-    await ctx.db.patch(id, summary ? { result, summary } : { result });
+    await ctx.db.patch(id, clean({ result, summary }));
+  },
+});
+
+// ---------- Planning ----------
+
+export const planInputs = internalQuery({
+  args: { date: v.string() },
+  handler: async (ctx, { date }) => {
+    const s = await getSettings(ctx);
+    const open = await openTodos(ctx);
+    const horizon = addDays(date, 7);
+    const candidates = open.filter(
+      (t) =>
+        !t.someday &&
+        !t.inbox &&
+        ((t.when && t.when <= date) || !t.when),
+    );
+    // Things scheduled for later days are context only
+    const later = open.filter((t) => t.when && t.when > date && t.when <= horizon);
+    return {
+      date,
+      capacity: weekday(date) >= 6 ? s.weekend_capacity : s.capacity,
+      about: s.about,
+      rules: (
+        await ctx.db
+          .query("rules")
+          .withIndex("by_active", (q) => q.eq("active", true))
+          .take(100)
+      ).map((r) => r.rule),
+      areas: (await getAreas(ctx)).map((a) => ({ key: a.key, name: a.name })),
+      tasks: candidates.slice(0, 150).map((t) => ({
+        ...brief(t),
+        locked: t.when === date && t.when_by === "chris" ? true : undefined,
+        age_days: Math.round((Date.now() - Date.parse(t.created_at)) / 86400000),
+      })),
+      later: later.slice(0, 60).map((t) => ({ title: t.title, when: t.when, area: t.area })),
+    };
+  },
+});
+
+export const applyPlan = internalMutation({
+  args: {
+    date: v.string(),
+    today: v.array(v.string()),
+    top3: v.array(v.string()),
+    defer: v.array(v.object({ id: v.string(), to: v.string() })),
+    summary: v.string(),
+    changes: v.array(v.string()),
+  },
+  handler: async (ctx, a) => {
+    const top = new Set(a.top3);
+    const deferred = new Set<string>();
+    for (const d of a.defer) {
+      const id = ctx.db.normalizeId("todos", d.id);
+      const t = id ? await ctx.db.get(id) : null;
+      if (!id || !t || t.status !== "open") continue;
+      if (t.when === a.date && t.when_by === "chris") continue; // never move what Chris put there
+      if (t.due && t.due <= a.date) continue;
+      deferred.add(d.id);
+      await ctx.db.patch(id, {
+        when: isDate(d.to) && d.to > a.date ? d.to : undefined,
+        when_by: "claude",
+        focus: false,
+      });
+    }
+    let i = 0;
+    for (const raw of a.today) {
+      if (deferred.has(raw)) continue;
+      const id = ctx.db.normalizeId("todos", raw);
+      const t = id ? await ctx.db.get(id) : null;
+      if (!id || !t || t.status !== "open") continue;
+      await ctx.db.patch(id, {
+        when: a.date,
+        when_by: t.when === a.date ? t.when_by : "claude",
+        order: i++,
+        focus: top.has(raw),
+        someday: false,
+      });
+    }
+    const found = await ctx.db
+      .query("day_plans")
+      .withIndex("by_date", (q) => q.eq("date", a.date))
+      .unique();
+    const row = { date: a.date, summary: a.summary, changes: a.changes, planned_at: new Date().toISOString() };
+    if (found) await ctx.db.patch(found._id, row);
+    else await ctx.db.insert("day_plans", row);
+  },
+});
+
+export const hasPlan = internalQuery({
+  args: { date: v.string() },
+  handler: async (ctx, { date }) =>
+    !!(await ctx.db
+      .query("day_plans")
+      .withIndex("by_date", (q) => q.eq("date", date))
+      .unique()),
+});
+
+/** Overnight: anything left from earlier days moves to today and counts the push. */
+export const rollover = internalMutation({
+  args: { today: v.string() },
+  handler: async (ctx, { today }) => {
+    for (const t of await openTodos(ctx)) {
+      if (t.when && t.when < today) await ctx.db.patch(t._id, { when: today, pushed: t.pushed + 1, focus: false });
+      else if (t.focus && t.when !== today) await ctx.db.patch(t._id, { focus: false });
+    }
+  },
+});
+
+// ---------- Assist ----------
+
+export const getTodo = internalQuery({
+  args: { id: v.id("todos") },
+  handler: (ctx, { id }) => ctx.db.get(id),
+});
+
+export const setSteps = internalMutation({
+  args: { id: v.id("todos"), steps: v.array(v.string()) },
+  handler: async (ctx, { id, steps }) => {
+    const t = await ctx.db.get(id);
+    if (!t) return;
+    const kept = (t.steps ?? []).filter((s) => s.done);
+    await ctx.db.patch(id, { steps: [...kept, ...steps.map((text) => ({ text, done: false }))] });
+  },
+});
+
+export const inboxTodos = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const open = await openTodos(ctx);
+    return open.filter((t) => t.inbox).slice(0, 60).map((t) => ({ id: t._id, title: t.title, notes: t.notes.slice(0, 200) }));
+  },
+});
+
+export const applyInbox = internalMutation({
+  args: { today: v.string(), items: v.array(v.object({ id: v.string(), area: v.optional(v.string()), title: v.optional(v.string()), when: v.optional(v.string()) })) },
+  handler: async (ctx, { today, items }) => {
+    const keys = new Set((await ctx.db.query("areas").take(50)).map((a) => a.key));
+    let moved = 0;
+    for (const it of items) {
+      const id = ctx.db.normalizeId("todos", it.id);
+      const t = id ? await ctx.db.get(id) : null;
+      if (!id || !t || !t.inbox) continue;
+      const patch: Record<string, unknown> = {};
+      if (it.area && keys.has(it.area)) Object.assign(patch, { area: it.area, inbox: false });
+      if (it.title) patch.title = it.title;
+      if (it.when) Object.assign(patch, whenFields(it.when, today), { when_by: "claude" as const });
+      if (Object.keys(patch).length) {
+        await ctx.db.patch(id as Id<"todos">, patch);
+        if (patch.inbox === false) moved++;
+      }
+    }
+    return moved;
   },
 });

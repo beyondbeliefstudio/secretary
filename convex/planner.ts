@@ -1,98 +1,75 @@
-// Day plans: the 6:15 a.m. run, plans made the night before, and same-day revisions.
-import { internalAction, type ActionCtx } from "./_generated/server";
+// Fills a day with the right tasks, in order, with a Top 3.
+import { internalAction } from "./_generated/server";
+import type { ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { claudeJson, SONNET } from "./claude";
-import { eventsOn } from "./google";
 import { addDays, dayName, nyNow } from "./lib";
-import { PLAN_SCHEMA, PLANNER_SYSTEM, REVISING } from "./prompts";
+import { PLANNER_SCHEMA, PLANNER_SYSTEM } from "./prompts";
 
-/** Builds (or rebuilds) the plan for one day. */
-async function buildPlan(ctx: ActionCtx, date: string, checkin?: string, bentoOverride?: number): Promise<void> {
+type Plan = { today: string[]; top3: string[]; defer: { id: string; to: string }[]; summary: string; changes: string[] };
+
+export async function planDay(ctx: ActionCtx, date: string): Promise<{ summary: string; count: number }> {
   const now = nyNow();
-  const existing = await ctx.runQuery(internal.data.getPlan, { date });
-  const day = await ctx.runQuery(internal.data.day, { date });
-  const events = await eventsOn(date);
-  const confirmed = bentoOverride !== undefined || !!existing?.bento_confirmed;
-  const bento = bentoOverride ?? (existing?.bento_confirmed ? existing.bento_hours : day.bento_default);
-  // A rebuild without new answers keeps the last check-in for that day
-  const checkinJson = checkin ?? existing?.checkin;
-  const checkinSummary = checkinJson ? (JSON.parse(checkinJson) as { summary?: string }).summary : undefined;
-  const when =
-    date === now.date
-      ? `Today is ${dayName(date)}, ${date}. It is ${now.time} now; plan from now to the end of the day.`
-      : `You are planning ${dayName(date)}, ${date}${date === addDays(now.date, 1) ? " (tomorrow)" : ""}. It is ${now.time} on ${dayName(now.date)} now, so plan that whole day from wake-up.`;
+  if (date === now.date) await ctx.runMutation(internal.data.rollover, { today: now.date });
+  const input = await ctx.runQuery(internal.data.planInputs, { date });
+  if (!input.tasks.length) {
+    const summary = "Nothing on the list for this day yet. Add a few things and plan again.";
+    await ctx.runMutation(internal.data.applyPlan, { date, today: [], top3: [], defer: [], summary, changes: [] });
+    return { summary, count: 0 };
+  }
   const user = [
-    when,
-    `BENTOBOX FOCUS HOURS: ${bento} (${confirmed ? "confirmed by Chris" : "estimate from recent days"})`,
-    ...(checkinSummary ? [`CHRIS'S CHECK-IN (most current facts about this day):\n${checkinSummary}`] : []),
-    `LEARNED RULES: ${JSON.stringify(day.rules)}`,
-    `CALENDAR EVENTS (fixed): ${JSON.stringify(events)}`,
-    `TASKS DUE THAT DAY OR OVERDUE: ${JSON.stringify(day.due)}`,
-    `UNDATED HIGH-PRIORITY TASKS: ${JSON.stringify(day.undated_high)}`,
-  ].join("\n\n");
-  const system = PLANNER_SYSTEM.replace("{{BASE_SCHEDULE}}", day.base_schedule);
-  const plan = await claudeJson<object>(SONNET, system, user, PLAN_SCHEMA);
-  await ctx.runMutation(internal.data.savePlan, {
+    `PLANNING: ${dayName(date)}, ${date}${date === addDays(now.date, 1) ? " (tomorrow)" : date === now.date ? ` (today; it is ${now.time} now)` : ""}.`,
+    `CAPACITY: ${input.capacity} minutes of task work.`,
+    input.about ? `ABOUT CHRIS: ${input.about}` : "",
+    `RULES: ${JSON.stringify(input.rules)}`,
+    `AREAS: ${JSON.stringify(input.areas)}`,
+    `OPEN TASKS (when = the day it is scheduled; none = not scheduled yet): ${JSON.stringify(input.tasks)}`,
+    `ALREADY ON LATER DAYS (context only): ${JSON.stringify(input.later)}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const plan = await claudeJson<Plan>(SONNET, PLANNER_SYSTEM, user, PLANNER_SCHEMA);
+  const ids = new Set(input.tasks.map((t) => t.id as string));
+  const keep = (xs: unknown) => (Array.isArray(xs) ? xs.filter((x): x is string => typeof x === "string" && ids.has(x)) : []);
+  await ctx.runMutation(internal.data.applyPlan, {
     date,
-    plan_json: JSON.stringify(plan),
-    context: user,
-    bento_hours: bento,
-    bento_confirmed: confirmed,
-    ...(checkinJson ? { checkin: checkinJson } : {}),
+    today: keep(plan.today),
+    top3: keep(plan.top3).slice(0, 3),
+    defer: (Array.isArray(plan.defer) ? plan.defer : [])
+      .filter((d) => d && typeof d.id === "string" && ids.has(d.id) && typeof d.to === "string")
+      .map((d) => ({ id: d.id, to: d.to })),
+    summary: typeof plan.summary === "string" ? plan.summary : "",
+    changes: Array.isArray(plan.changes) ? plan.changes.filter((x) => typeof x === "string").slice(0, 8) : [],
   });
+  return { summary: plan.summary, count: keep(plan.today).length };
 }
 
-/** Cron entry point. Keeps a plan Chris already made the night before. */
+export const plan = internalAction({
+  args: { date: v.string() },
+  handler: (ctx, { date }) => planDay(ctx, date),
+});
+
+/** Cron, 6 a.m. New York: plan today unless Chris already did. */
 export const morning = internalAction({
   args: {},
-  handler: async (ctx): Promise<void> => {
+  handler: async (ctx): Promise<null> => {
     const now = nyNow();
-    // The cron fires at two UTC times to cover daylight saving; only the 6 a.m. New York run proceeds.
-    if (now.hour !== 6) return;
-    const existing = await ctx.runQuery(internal.data.getPlan, { date: now.date });
-    if (existing?.plan_json) return;
-    await buildPlan(ctx, now.date);
+    if (now.hour !== 6) return null; // the cron fires at two UTC hours to cover daylight saving
+    await ctx.runMutation(internal.data.rollover, { today: now.date });
+    if (await ctx.runQuery(internal.data.hasPlan, { date: now.date })) return null;
+    await planDay(ctx, now.date);
+    return null;
   },
 });
 
-/** Builds a plan on demand for any day (defaults to today), replacing what's there. */
-export const build = internalAction({
-  args: { date: v.optional(v.string()), checkin: v.optional(v.string()), bento_hours: v.optional(v.number()) },
-  handler: async (ctx, { date, checkin, bento_hours }): Promise<void> => {
-    await buildPlan(ctx, date ?? nyNow().date, checkin, bento_hours);
-  },
-});
-
-export const replan = internalAction({
-  args: { message: v.string(), bento_hours: v.optional(v.number()), date: v.optional(v.string()) },
-  handler: async (ctx, { message, bento_hours, date }): Promise<void> => {
+/** Cron, 3 a.m. New York. */
+export const overnight = internalAction({
+  args: {},
+  handler: async (ctx): Promise<null> => {
     const now = nyNow();
-    const target = date ?? now.date;
-    if (bento_hours !== undefined) {
-      await ctx.runMutation(internal.data.savePlan, { date: target, bento_hours, bento_confirmed: true });
-    }
-    const current = await ctx.runQuery(internal.data.getPlan, { date: target });
-    if (!current?.plan_json) {
-      // Nothing planned for that day yet (for example "bento 3h" at 6:00 a.m.): build it now instead.
-      await buildPlan(ctx, target);
-      return;
-    }
-    const day = await ctx.runQuery(internal.data.day, { date: target });
-    const isToday = target === now.date;
-    const user = [
-      isToday
-        ? `CURRENT TIME: ${now.time}`
-        : `This plan is for ${dayName(target)}, ${target}. It is ${now.time} on ${dayName(now.date)} now, so the whole day can change.`,
-      `BENTOBOX FOCUS HOURS: ${current.bento_hours} (${current.bento_confirmed ? "confirmed by Chris" : "estimate"})`,
-      ...(current.checkin ? [`CHRIS'S CHECK-IN: ${(JSON.parse(current.checkin) as { summary?: string }).summary ?? ""}`] : []),
-      `LEARNED RULES: ${JSON.stringify(day.rules)}`,
-      `TASKS DUE THAT DAY OR OVERDUE: ${JSON.stringify(day.due)}`,
-      `CURRENT PLAN:\n${current.plan_json}`,
-      `CHRIS'S CHANGE:\n${message}`,
-    ].join("\n\n");
-    const system = PLANNER_SYSTEM.replace("{{BASE_SCHEDULE}}", day.base_schedule) + "\n\n" + REVISING;
-    const plan = await claudeJson<object>(SONNET, system, user, PLAN_SCHEMA);
-    await ctx.runMutation(internal.data.savePlan, { date: target, plan_json: JSON.stringify(plan) });
+    if (now.hour !== 3) return null;
+    await ctx.runMutation(internal.data.rollover, { today: now.date });
+    return null;
   },
 });

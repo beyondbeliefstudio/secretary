@@ -1,109 +1,98 @@
-// The inbox: every note from the Action button or the app's message box lands here.
+// Captures: text or audio in, filed items out.
 import { internalAction } from "./_generated/server";
+import type { ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
-import { claudeJson, HAIKU } from "./claude";
-import { createEvent } from "./google";
+import { claudeJson, HAIKU, SONNET } from "./claude";
 import { addDays, dayName, nyNow } from "./lib";
 import { SORTER_SCHEMA, SORTER_SYSTEM } from "./prompts";
+import { transcribe } from "./transcribe";
 
-type Item = {
-  type: string;
-  title: string | null;
-  area: string | null;
-  due_date?: string | null;
-  due_time?: string | null;
-  duration_minutes?: number | null;
-  priority?: string | null;
-  notes?: string | null;
-  hours?: number | null;
-  [key: string]: unknown;
-};
+const KINDS = ["task", "today", "list", "note", "done"];
 
-const KINDS = ["task", "reminder", "note", "list", "event", "done"];
+export type Proposal = Record<string, unknown> & { type: string; label: string };
+type Sorted = { items: Proposal[]; summary: string; confirmation: string };
 
-export const handleNote = internalAction({
-  args: { note: v.string(), source: v.string(), kind: v.optional(v.string()), list: v.optional(v.string()) },
-  handler: async (ctx, { note, source, kind, list }): Promise<string> => {
-    const now = nyNow();
-    const captureId = await ctx.runMutation(internal.data.logCapture, {
-      note,
-      source,
-      at: new Date().toISOString(),
+/** Asks Claude to sort a note. Nothing is saved here. */
+export async function sortNote(ctx: ActionCtx, text: string, kind?: string, list?: string): Promise<Sorted & { titles: Record<string, string> }> {
+  const now = nyNow();
+  const c = await ctx.runQuery(internal.data.context, { today: now.date });
+  const user = [
+    `Current date and time: ${dayName(now.date)}, ${now.date} ${now.time} (America/New_York). Tomorrow is ${dayName(addDays(now.date, 1))} ${addDays(now.date, 1)}.`,
+    `AREAS: ${JSON.stringify(c.areas)}`,
+    `KNOWN NAMES: ${JSON.stringify(c.names)}`,
+    `RULES: ${JSON.stringify(c.rules)}`,
+    c.about ? `ABOUT CHRIS: ${c.about}` : "",
+    `EXISTING LISTS: ${JSON.stringify(c.lists)}`,
+    `OPEN TASKS: ${JSON.stringify(c.open_tasks)}`,
+    `OPEN LIST ITEMS: ${JSON.stringify(c.open_list_items)}`,
+    kind && KINDS.includes(kind) ? `CHRIS PICKED THE TYPE: ${kind}${kind === "list" && list ? `\nLIST: ${list}` : ""}` : "",
+    "",
+    "NOTE:",
+    text,
+  ]
+    .filter((l) => l !== "")
+    .join("\n");
+  // Long brain dumps get the stronger model
+  const model = text.length > 500 ? SONNET : HAIKU;
+  const out = await claudeJson<Sorted>(model, SORTER_SYSTEM, user, SORTER_SCHEMA);
+  const items = (out.items ?? []).filter((i) => i && typeof i.type === "string");
+  return { items, summary: out.summary ?? "", confirmation: out.confirmation ?? "Got it.", titles: c.titles };
+}
+
+/** Plain-English label for one proposed item, used on the brain dump review screen. */
+export function label(it: Proposal, titles: Record<string, string>): string {
+  const target = typeof it.task_id === "string" ? titles[it.task_id] : undefined;
+  switch (it.type) {
+    case "done":
+      return `Mark done: ${target ?? it.title}`;
+    case "update":
+      return `Change: ${target ?? it.title}`;
+    case "drop":
+      return `Remove: ${target ?? it.title}`;
+    case "list_item":
+      return `${it.list ?? "List"}: ${it.title}`;
+    case "name":
+      return `Remember: ${it.name}`;
+    case "rule":
+      return `Rule: ${it.rule ?? it.title}`;
+    default:
+      return String(it.title ?? "");
+  }
+}
+
+export const handleText = internalAction({
+  args: {
+    text: v.string(),
+    source: v.string(),
+    kind: v.optional(v.string()),
+    list: v.optional(v.string()),
+    review: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { text, source, kind, list, review }): Promise<{ message: string; summary: string; items?: Proposal[] }> => {
+    const sorted = await sortNote(ctx, text, kind, list);
+    const proposals = sorted.items.map((it) => ({ ...it, label: label(it, sorted.titles) }));
+    if (review) return { message: sorted.confirmation, summary: sorted.summary, items: proposals };
+
+    const id = await ctx.runMutation(internal.data.logCapture, { text, source });
+    await ctx.runMutation(internal.data.apply, { today: nyNow().date, items: sorted.items });
+    await ctx.runMutation(internal.data.setCaptureResult, { id, result: sorted.confirmation, summary: sorted.summary });
+    return { message: sorted.confirmation, summary: sorted.summary };
+  },
+});
+
+export const handleAudio = internalAction({
+  args: { audio: v.bytes(), mime: v.string(), source: v.string(), kind: v.optional(v.string()), list: v.optional(v.string()) },
+  handler: async (ctx, a): Promise<{ message: string; text: string }> => {
+    const c = await ctx.runQuery(internal.data.context, { today: nyNow().date });
+    const text = await transcribe(a.audio, a.mime, [...c.areas.map((x) => x.name), ...c.names.map((n) => n.name)]);
+    if (!text) return { message: "Didn't catch anything. Try again.", text: "" };
+    const r: { message: string } = await ctx.runAction(internal.inbox.handleText, {
+      text,
+      source: a.source,
+      ...(a.kind ? { kind: a.kind } : {}),
+      ...(a.list ? { list: a.list } : {}),
     });
-    const c = await ctx.runQuery(internal.data.context, {});
-    const user = [
-      `Current date and time: ${dayName(now.date)}, ${now.date} ${now.time} (America/New_York)`,
-      "",
-      `KNOWN NAMES: ${JSON.stringify(c.known_names)}`,
-      `EXISTING LISTS: ${JSON.stringify(c.lists)}`,
-      `OPEN TASKS: ${JSON.stringify(c.open_tasks)}`,
-      `OPEN LIST ITEMS: ${JSON.stringify(c.open_list_items)}`,
-      `ACTIVE RULES: ${JSON.stringify(c.rules)}`,
-      ...(kind && KINDS.includes(kind)
-        ? ["", `CHRIS PICKED THE TYPE: ${kind}${kind === "list" && list ? `\nLIST: ${list}` : ""}`]
-        : []),
-      "",
-      "NOTE:",
-      note,
-    ].join("\n");
-
-    const out = await claudeJson<{ items: Item[]; summary?: string; confirmation: string }>(HAIKU, SORTER_SYSTEM, user, SORTER_SCHEMA);
-
-    // Appointments go to Google Calendar. If the calendar isn't connected yet, keep them as timed tasks.
-    const items: Item[] = [];
-    let calendarMissed = false;
-    for (const it of out.items ?? []) {
-      if (it.type !== "event") {
-        items.push(it);
-        continue;
-      }
-      const placed =
-        !!it.due_date &&
-        !!it.due_time &&
-        (await createEvent(it.area === "beyond_belief" ? "beyond_belief" : "personal", {
-          title: it.title ?? "Event",
-          notes: it.notes ?? "",
-          date: it.due_date,
-          time: it.due_time,
-          minutes: it.duration_minutes ?? 60,
-        }));
-      if (!placed) {
-        items.push({ ...it, type: "task", priority: it.priority ?? "high" });
-        calendarMissed = true;
-      }
-    }
-    await ctx.runMutation(internal.data.apply, { today: now.date, items });
-
-    // Plan changes, grouped by the day they're for (today or tomorrow)
-    const changed: string[] = [];
-    for (const which of ["today", "tomorrow"] as const) {
-      const forDay = (i: Item) => (i.plan_day === "tomorrow" ? "tomorrow" : "today") === which;
-      const workload = items.find((i) => i.type === "workload" && typeof i.hours === "number" && forDay(i));
-      const replans = items.filter((i) => i.type === "replan" && forDay(i));
-      if (!workload && !replans.length) continue;
-      const parts: string[] = [];
-      if (workload) parts.push(`BentoBox focus that day is ${workload.hours} hours, confirmed by Chris.`);
-      for (const r of replans) parts.push(`${r.title ?? ""}${r.notes ? `: ${r.notes}` : ""}`);
-      const date = which === "today" ? now.date : addDays(now.date, 1);
-      await ctx.scheduler.runAfter(
-        0,
-        internal.planner.replan,
-        workload
-          ? { message: parts.join(" "), bento_hours: workload.hours as number, date }
-          : { message: parts.join(" "), date },
-      );
-      changed.push(which);
-    }
-
-    let message = out.confirmation || "Got it.";
-    if (calendarMissed) message += " (Saved the appointment as a task; Google Calendar isn't connected.)";
-    if (changed.length) message += ` Updating ${changed.map((d) => `${d}'s`).join(" and ")} plan.`;
-    await ctx.runMutation(internal.data.setCaptureResult, {
-      id: captureId,
-      result: message,
-      ...(out.summary ? { summary: out.summary } : {}),
-    });
-    return message;
+    return { message: r.message, text };
   },
 });

@@ -7,79 +7,79 @@ export const recurrence = v.object({
   monthday: v.optional(v.number()),
 });
 
+export const step = v.object({ text: v.string(), done: v.boolean() });
+
 const status = v.union(v.literal("open"), v.literal("done"));
 
 export default defineSchema({
-  tasks: defineTable({
+  // Categories. Editable in Settings; Claude reads `about` to decide what goes where.
+  areas: defineTable({
+    key: v.string(),
+    name: v.string(),
+    color: v.string(),
+    about: v.string(),
+    order: v.number(),
+  }).index("by_key", ["key"]),
+
+  todos: defineTable({
     title: v.string(),
-    area: v.string(),
-    due_date: v.optional(v.string()), // YYYY-MM-DD, New York time
-    due_time: v.optional(v.string()), // HH:MM, 24h
-    duration_minutes: v.number(),
-    priority: v.string(), // high | normal | low
     notes: v.string(),
-    recurrence: v.optional(recurrence),
+    area: v.string(),
     status,
-    pushed_count: v.number(),
+    when: v.optional(v.string()), // the day to do it, YYYY-MM-DD (New York)
+    when_by: v.optional(v.union(v.literal("chris"), v.literal("claude"))),
+    someday: v.boolean(),
+    inbox: v.boolean(), // Claude wasn't sure where it goes
+    due: v.optional(v.string()), // deadline, YYYY-MM-DD
+    due_time: v.optional(v.string()), // HH:MM, makes it an appointment
+    estimate: v.number(), // minutes
+    priority: v.union(v.literal("high"), v.literal("normal"), v.literal("low")),
+    recurrence: v.optional(recurrence),
+    steps: v.optional(v.array(step)),
+    order: v.number(),
+    focus: v.boolean(), // in today's Top 3
+    pushed: v.number(), // times it rolled over to a new day
     created_at: v.string(),
     completed_on: v.optional(v.string()),
   })
-    .index("by_status", ["status", "due_date"])
-    .index("by_completed", ["completed_on"]),
+    .index("by_status_and_when", ["status", "when"])
+    .index("by_completed_on", ["completed_on"]),
 
   list_items: defineTable({
     list: v.string(),
     text: v.string(),
-    area: v.string(),
     notes: v.string(),
+    area: v.string(),
     status,
     created_at: v.string(),
     completed_on: v.optional(v.string()),
-  }).index("by_status", ["status", "list"]),
+  }).index("by_status_and_list", ["status", "list"]),
 
-  notes: defineTable({ text: v.string(), area: v.string(), created_at: v.string() }),
+  notes: defineTable({ text: v.string(), area: v.string(), pinned: v.boolean(), created_at: v.string() }),
 
-  // Every raw note exactly as dictated, kept for debugging and history
+  // Every capture as it came in, with Claude's summary of what it did
   captures: defineTable({
-    note: v.string(),
+    text: v.string(),
     source: v.string(),
     at: v.string(),
     summary: v.optional(v.string()),
     result: v.optional(v.string()),
   }),
 
-  known_names: defineTable({
-    name: v.string(),
-    area: v.string(),
-    note: v.optional(v.string()),
-  }).index("by_name", ["name"]),
+  names: defineTable({ name: v.string(), area: v.string(), note: v.optional(v.string()) }).index("by_name", ["name"]),
 
-  standing_rules: defineTable({
-    rule: v.string(),
-    active: v.boolean(),
-    added: v.string(),
-  }).index("by_active", ["active"]),
+  rules: defineTable({ rule: v.string(), active: v.boolean(), added: v.string() }).index("by_active", ["active"]),
 
-  daily_plans: defineTable({
+  day_plans: defineTable({
     date: v.string(),
-    plan_json: v.string(),
-    context: v.string(),
-    bento_hours: v.number(),
-    bento_confirmed: v.boolean(),
-    recap: v.optional(v.string()),
-    weekly: v.optional(v.string()),
-    checkin: v.optional(v.string()), // JSON { answers, summary } from the planning check-in
-    updated_at: v.optional(v.string()),
+    summary: v.string(),
+    changes: v.array(v.string()),
+    planned_at: v.string(),
   }).index("by_date", ["date"]),
 
-  daily_log: defineTable({
-    date: v.string(),
-    done_count: v.number(),
-    done_by_area: v.string(), // JSON { area: count }
-    minutes_by_area: v.string(), // JSON { area: planned minutes }
-    bento_hours: v.number(),
-  }).index("by_date", ["date"]),
-
-  // Single row: the base schedule the planner works from, editable in Settings
-  settings: defineTable({ base_schedule: v.string() }),
+  settings: defineTable({
+    capacity: v.number(), // minutes of task work per weekday
+    weekend_capacity: v.number(),
+    about: v.string(), // what Claude should know about Chris's life
+  }),
 });
