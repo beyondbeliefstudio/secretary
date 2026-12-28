@@ -17,7 +17,7 @@ import {
 } from "./lib";
 import { recurrence, step } from "./schema";
 import { canTranscribe, transcribe } from "./transcribe";
-import type { Proposal } from "./inbox";
+import type { Proposal, Where } from "./inbox";
 
 const key = v.string();
 
@@ -190,6 +190,11 @@ export const updateTodo = mutation({
     if (due !== undefined) patch.due = isDate(due) ? due : undefined;
     if (due_time !== undefined) patch.due_time = isTime(due_time) ? due_time : undefined;
     if (rec !== undefined) patch.recurrence = rec ?? undefined;
+    const t = await ctx.db.get(id);
+    // Once he gives it both a day and an area, Claude's question is answered
+    const nextWhen = "when" in patch ? patch.when : t?.when;
+    const nextInbox = "inbox" in patch ? patch.inbox : t?.inbox;
+    if (t?.suggest && (nextWhen || patch.someday) && !nextInbox) patch.suggest = undefined;
     await ctx.db.patch(id, patch);
   },
 });
@@ -370,15 +375,15 @@ export const removeName = mutation({
 /** The capture box and quick add: works like the Action button. */
 export const send = action({
   args: { key, text: v.string(), kind: v.optional(v.string()), list: v.optional(v.string()) },
-  handler: async (ctx, { key: k, text, kind, list }): Promise<string> => {
+  handler: async (ctx, { key: k, text, kind, list }): Promise<{ message: string; where: Where | null }> => {
     assertKey(k);
-    const r: { message: string } = await ctx.runAction(internal.inbox.handleText, {
+    const r: { message: string; where?: Where } = await ctx.runAction(internal.inbox.handleText, {
       text,
       source: "web",
       ...(kind ? { kind } : {}),
       ...(list ? { list } : {}),
     });
-    return r.message;
+    return { message: r.message, where: r.where ?? null };
   },
 });
 
@@ -398,12 +403,13 @@ export const dump = action({
 
 export const commitDump = action({
   args: { key, text: v.string(), summary: v.string(), items: v.array(v.any()) },
-  handler: async (ctx, a): Promise<string[]> => {
+  handler: async (ctx, a): Promise<{ done: string[]; where: Where }> => {
     assertKey(a.key);
     const id = await ctx.runMutation(internal.data.logCapture, { text: a.text, source: "dump" });
-    const done: string[] = await ctx.runMutation(internal.data.apply, { today: nyNow().date, items: a.items });
-    await ctx.runMutation(internal.data.setCaptureResult, { id, result: `Saved ${done.length} items`, summary: a.summary });
-    return done;
+    const r: { done: string[]; where: Where } = await ctx.runMutation(internal.data.apply, { today: nyNow().date, items: a.items });
+    await ctx.runMutation(internal.data.setCaptureResult, { id, result: `Saved ${r.done.length} items`, summary: a.summary });
+    if (r.where.inbox) await ctx.scheduler.runAfter(0, internal.assist.suggestInbox, { missingOnly: true });
+    return r;
   },
 });
 
@@ -432,10 +438,36 @@ export const breakdown = action({
   },
 });
 
-export const organizeInbox = action({
-  args: { key },
+/** Claude asks about every inbox task again (or only the ones with no question yet). */
+export const suggestInbox = action({
+  args: { key, missingOnly: v.optional(v.boolean()) },
   handler: async (ctx, a): Promise<number> => {
     assertKey(a.key);
-    return await ctx.runAction(internal.assist.organizeInbox, {});
+    return await ctx.runAction(internal.assist.suggestInbox, { missingOnly: a.missingOnly ?? false });
+  },
+});
+
+/** Takes Claude's suggestion for an inbox task as it is. */
+export const acceptSuggestion = mutation({
+  args: { key, id: v.id("todos") },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    const t = await ctx.db.get(a.id);
+    if (!t?.suggest) return;
+    const s = t.suggest;
+    const patch: Record<string, unknown> = { suggest: undefined };
+    if (s.title) patch.title = s.title;
+    if (s.area) Object.assign(patch, { area: s.area, inbox: false });
+    if (s.when === "someday") Object.assign(patch, { someday: true, when: undefined, focus: false });
+    else if (isDate(s.when)) Object.assign(patch, { someday: false, when: s.when, when_by: "chris" });
+    await ctx.db.patch(a.id, patch);
+  },
+});
+
+export const dismissSuggestion = mutation({
+  args: { key, id: v.id("todos") },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    await ctx.db.patch(a.id, { suggest: undefined });
   },
 });

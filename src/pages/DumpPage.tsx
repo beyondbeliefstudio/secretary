@@ -4,6 +4,7 @@ import { api } from "../../convex/_generated/api";
 import { useKey } from "../session";
 import { useHome } from "../lib/store";
 import { useUI } from "../lib/ui";
+import { routeLabel, whereText } from "../lib/where";
 import { friendlyError } from "../lib/errors";
 import { friendlyDay } from "../lib/dates";
 import { useRecorder } from "../lib/useRecorder";
@@ -34,10 +35,12 @@ export default function DumpPage() {
   const [busy, setBusy] = useState<"sort" | "save" | null>(null);
   const [result, setResult] = useState<{ summary: string; items: Proposal[] } | null>(null);
   const [keep, setKeep] = useState<boolean[]>([]);
+  const [saved, setSaved] = useState<{ count: number; text: string; route: string | null } | null>(null);
   const rec = useRecorder((t) => setText((x) => (x.trim() ? `${x.trim()}\n${t}` : t)), transcription);
   const areaName = (k: unknown) => areas.find((a) => a.key === k)?.name ?? (k === "inbox" ? "Inbox" : "");
 
   const sort = async () => {
+    setSaved(null);
     setBusy("sort");
     try {
       const r = await dump({ key, text });
@@ -54,8 +57,9 @@ export default function DumpPage() {
     if (!result) return;
     setBusy("save");
     try {
-      const done = await commit({ key, text, summary: result.summary, items: result.items.filter((_, i) => keep[i]) });
-      toast(`Saved ${done.length} item${done.length === 1 ? "" : "s"}`);
+      const r = await commit({ key, text, summary: result.summary, items: result.items.filter((_, i) => keep[i]) });
+      const w = whereText(r.where);
+      setSaved({ count: r.done.length, ...w });
       setResult(null);
       setText("");
     } catch (e) {
@@ -75,6 +79,23 @@ export default function DumpPage() {
           <p className="page-sub">Get everything out of your head. Claude sorts it, you approve it.</p>
         </div>
       </header>
+
+      {saved && !result && (
+        <div className="saved-card" role="status">
+          <Icon name="check" size={16} />
+          <div>
+            <p className="saved-title">
+              Saved {saved.count} {saved.count === 1 ? "item" : "items"}
+            </p>
+            {saved.text && <p className="muted small">{saved.text}</p>}
+          </div>
+          {saved.route && (
+            <button className="btn btn-small" onClick={() => (window.location.hash = saved.route!)}>
+              {routeLabel[saved.route]}
+            </button>
+          )}
+        </div>
+      )}
 
       {!result ? (
         <section className="dump">

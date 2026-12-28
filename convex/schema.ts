@@ -41,6 +41,15 @@ export default defineSchema({
     pushed: v.number(), // times it rolled over to a new day
     created_at: v.string(),
     completed_on: v.optional(v.string()),
+    // Claude's suggestion for an inbox task, shown as a question Chris can accept in one tap
+    suggest: v.optional(
+      v.object({
+        question: v.string(),
+        when: v.optional(v.string()),
+        area: v.optional(v.string()),
+        title: v.optional(v.string()),
+      }),
+    ),
   })
     .index("by_status_and_when", ["status", "when"])
     .index("by_completed_on", ["completed_on"]),

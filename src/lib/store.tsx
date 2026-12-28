@@ -63,8 +63,17 @@ export function views(todos: Todo[], today: string) {
   return {
     today: open.filter((t) => !t.someday && !!t.when && t.when <= today).sort(byPlan),
     upcoming: open.filter((t) => !t.someday && !!t.when && t.when > today).sort(byWhen),
-    anytime: open.filter((t) => !t.someday && !t.when && !t.inbox).sort(byWhen),
     someday: open.filter((t) => t.someday).sort(byWhen),
-    inbox: open.filter((t) => t.inbox).sort((a, b) => b._creationTime - a._creationTime),
+    // Anything without a day (or without an area) waits in the inbox until it has both
+    inbox: open.filter((t) => !t.someday && (!t.when || t.inbox)).sort((a, b) => b._creationTime - a._creationTime),
   };
+}
+
+/** Splits tasks into one group per area, in the areas' own order; unsorted ones last. */
+export function groupByArea(tasks: Todo[], areas: Area[]) {
+  const groups = areas.map((a) => ({ area: a, items: tasks.filter((t) => t.area === a.key) })).filter((g) => g.items.length);
+  const known = new Set(areas.map((a) => a.key));
+  const rest = tasks.filter((t) => !known.has(t.area));
+  if (rest.length) groups.push({ area: INBOX_AREA, items: rest });
+  return groups;
 }

@@ -71,11 +71,10 @@ export const tasks = internalQuery({
           case "upcoming":
             return !t.someday && !!t.when && t.when > a.today;
           case "anytime":
-            return !t.someday && !t.when && !t.inbox;
+          case "inbox":
+            return !t.someday && (!t.when || t.inbox);
           case "someday":
             return t.someday;
-          case "inbox":
-            return t.inbox;
           default:
             return true;
         }
@@ -166,6 +165,7 @@ export const update = internalMutation({
     else if (isDate(a.when)) Object.assign(patch, { someday: false, when: a.when, when_by: "chris" });
     if (isDate(a.due)) patch.due = a.due;
     if (a.priority === "high" || a.priority === "normal" || a.priority === "low") patch.priority = a.priority;
+    if (t.suggest && (patch.when || patch.someday || patch.area)) patch.suggest = undefined;
     await ctx.db.patch(id, patch);
     return { ok: true, message: `Updated: ${a.title ?? t.title}` };
   },

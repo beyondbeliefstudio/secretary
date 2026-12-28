@@ -532,3 +532,50 @@ select, .inline-fields input, .field-row > input, .field-stack > textarea, .area
 
 .review-list .check { --area: var(--accent); }
 .review + .section, .dump + .section { margin-top: 28px; }
+
+/* ---------- Grouping by area (Today, Upcoming) ---------- */
+.area-groups { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.area-group-head {
+  margin: 0; padding: 4px 2px; display: flex; align-items: center; gap: 7px;
+  font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--area-ink, var(--ink-2));
+}
+.area-group-head .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--area, var(--ink-3)); flex: none; }
+.area-group-count { color: var(--ink-3); font-weight: 500; font-variant-numeric: tabular-nums; }
+.area-group .task-list { border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.section-empty { margin: 10px 2px 4px; font-size: 13px; color: var(--ink-3); }
+
+/* Everything else: one small heading per date */
+.date-group { margin-top: 10px; }
+.date-group-head { margin: 0; padding: 4px 2px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.date-group-head .muted { font-weight: 500; margin-left: 4px; }
+
+.nudge-strong { color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 25%, var(--line)); }
+
+/* ---------- Inbox: Claude's question under each task ---------- */
+.inbox-card { border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); margin-top: 8px; overflow: hidden; }
+.inbox-card .task-row { border-bottom: 0; }
+.ask { display: flex; gap: 8px; padding: 2px 12px 12px 44px; color: var(--accent); }
+.ask > .icon { margin-top: 3px; flex: none; }
+.ask-body { min-width: 0; flex: 1; }
+.ask-q { margin: 0; font-size: 13.5px; color: var(--ink); line-height: 1.4; }
+.ask-note { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-3); }
+.ask-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ask-actions .chip { cursor: pointer; }
+.chip-yes { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.chip-yes .icon { color: #fff; }
+.chip-quiet { color: var(--ink-3); padding-inline: 8px; }
+
+/* ---------- Brain dump: what got saved and where ---------- */
+.saved-card {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 14px;
+  border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
+}
+.saved-card > .icon { color: var(--accent); flex: none; }
+.saved-card > div { flex: 1; min-width: 0; }
+.saved-title { margin: 0; font-weight: 600; font-size: 14px; }
+.saved-card .small { margin: 2px 0 0; }
+.area-group .task-row, .inbox-card .task-row { margin: 0; padding: 11px 12px; }
+.area-group .task-row:hover, .inbox-card .task-row:hover { border-radius: 0; }
+.date-group .task-list { border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.date-group .task-row { margin: 0; padding: 11px 12px; }
+.date-group .task-row:hover { border-radius: 0; }

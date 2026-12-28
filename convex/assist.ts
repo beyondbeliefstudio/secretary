@@ -1,9 +1,9 @@
-// Small Claude helpers: break a task into steps, tidy the inbox.
+// Small Claude helpers: break a task into steps, ask about inbox tasks.
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { claudeJson, HAIKU } from "./claude";
-import { nyNow } from "./lib";
+import { dayName, nyNow } from "./lib";
 import { BREAKDOWN_SCHEMA, BREAKDOWN_SYSTEM, INBOX_SCHEMA, INBOX_SYSTEM } from "./prompts";
 
 export const breakdown = internalAction({
@@ -23,33 +23,40 @@ export const breakdown = internalAction({
   },
 });
 
-export const organizeInbox = internalAction({
-  args: {},
-  handler: async (ctx): Promise<number> => {
+/** Claude looks at inbox tasks and asks one question about each, with a suggested day and area. */
+export const suggestInbox = internalAction({
+  args: { missingOnly: v.optional(v.boolean()) },
+  handler: async (ctx, { missingOnly }): Promise<number> => {
     const now = nyNow();
-    const items = await ctx.runQuery(internal.data.inboxTodos, {});
+    const items = await ctx.runQuery(internal.data.inboxTodos, { missingOnly: missingOnly ?? false });
     if (!items.length) return 0;
     const c = await ctx.runQuery(internal.data.context, { today: now.date });
-    const out = await claudeJson<{ items: { id: string; area?: string | null; title?: string | null; when?: string | null }[] }>(
+    const loads = await ctx.runQuery(internal.data.dayLoads, { today: now.date });
+    const out = await claudeJson<{ items: { id: string; question: string; area?: string | null; title?: string | null; when?: string | null }[] }>(
       HAIKU,
       INBOX_SYSTEM,
       [
-        `TODAY: ${now.date}`,
+        `TODAY: ${dayName(now.date)} ${now.date}`,
+        `DAY LOADS (minutes already planned): ${JSON.stringify(Object.fromEntries(Object.entries(loads).map(([d, m]) => [`${dayName(d)} ${d}`, m])))}`,
         `AREAS: ${JSON.stringify(c.areas)}`,
         `KNOWN NAMES: ${JSON.stringify(c.names)}`,
         `RULES: ${JSON.stringify(c.rules)}`,
+        c.about ? `ABOUT CHRIS: ${c.about}` : "",
         `INBOX: ${JSON.stringify(items)}`,
-      ].join("\n"),
+      ]
+        .filter(Boolean)
+        .join("\n"),
       INBOX_SCHEMA,
     );
     const clean = (out.items ?? [])
-      .filter((i) => i && typeof i.id === "string")
+      .filter((i) => i && typeof i.id === "string" && typeof i.question === "string" && i.question.trim())
       .map((i) => ({
         id: i.id,
+        question: i.question.trim(),
         ...(i.area ? { area: i.area } : {}),
         ...(i.title ? { title: i.title } : {}),
         ...(i.when ? { when: i.when } : {}),
       }));
-    return await ctx.runMutation(internal.data.applyInbox, { today: now.date, items: clean });
+    return await ctx.runMutation(internal.data.setSuggestions, { today: now.date, items: clean });
   },
 });

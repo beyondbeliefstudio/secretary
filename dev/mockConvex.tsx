@@ -83,6 +83,15 @@ export function useMutation(ref: Any) {
         patchTodo(id, p);
         break;
       }
+      case "app:acceptSuggestion": {
+        const t = s.todos.find((x: Any) => x._id === a.id);
+        const g = t?.suggest;
+        if (g) patchTodo(a.id, { suggest: undefined, ...(g.area ? { area: g.area, inbox: false } : {}), ...(g.when ? { when: g.when } : {}) });
+        break;
+      }
+      case "app:dismissSuggestion":
+        patchTodo(a.id, { suggest: undefined });
+        break;
       case "app:setSteps":
         patchTodo(a.id, { steps: a.steps });
         break;
@@ -122,10 +131,11 @@ export function useAction(ref: Any) {
   if (!actions.has(name))
     actions.set(name, async (a: Any) => {
       await new Promise((r) => setTimeout(r, 600));
-      if (name === "app:send") return `Added (preview): ${String(a.text).slice(0, 50)}`;
+      if (name === "app:send") return { message: `Added (preview): ${String(a.text).slice(0, 50)}`, where: { today: 1, upcoming: 0, inbox: 2, someday: 0, lists: 0, notes: 0, other: 0 } };
+      if (name === "app:commitDump") return { done: ["a", "b", "c"], where: { today: 1, upcoming: 1, inbox: 1, someday: 0, lists: 0, notes: 0, other: 0 } };
       if (name === "app:planDay") return { summary: "Planned (preview)", count: 5 };
       if (name === "app:breakdown") return [];
-      if (name === "app:organizeInbox") return 0;
+      if (name === "app:suggestInbox") return 0;
       if (name === "app:dump")
         return {
           summary: "Two tasks, a gift idea, and one thing you finished.",

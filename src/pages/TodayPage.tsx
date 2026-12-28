@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useHome, views } from "../lib/store";
 import { longDate, minutes, nowHour } from "../lib/dates";
 import { usePlanDay } from "../lib/planDay";
+import AreaGroups from "../components/AreaGroups";
 import TaskRow, { QuickAdd, Section } from "../components/TaskRow";
 import Icon from "../components/Icon";
 
@@ -72,8 +73,8 @@ export default function TodayPage({ go }: { go: (r: string) => void }) {
           <p className="empty-title">{doneToday.length ? "All done for today" : "Nothing on today yet"}</p>
           <p className="muted">
             {doneToday.length
-              ? "Enjoy it, or pull something from Anytime."
-              : v.anytime.length + v.inbox.length
+              ? "Enjoy it, or pull something from your Inbox."
+              : v.inbox.length
                 ? "Let Claude pick from your list, or add something below."
                 : "Add what's on your mind and Claude will sort it."}
           </p>
@@ -92,11 +93,7 @@ export default function TodayPage({ go }: { go: (r: string) => void }) {
 
       {(rest.length > 0 || focus.length > 0) && (
         <Section title={focus.length ? "Also today" : "Today"} count={rest.length}>
-          <ul className="task-list">
-            {rest.map((t) => (
-              <TaskRow key={t._id} task={t} />
-            ))}
-          </ul>
+          <AreaGroups tasks={rest} />
           <QuickAdd placeholder="Add to today" when={today} />
         </Section>
       )}
@@ -105,7 +102,7 @@ export default function TodayPage({ go }: { go: (r: string) => void }) {
       {v.inbox.length > 0 && (
         <button className="nudge" onClick={() => go("inbox")}>
           <Icon name="inbox" size={16} />
-          {v.inbox.length} in your inbox to sort
+          {v.inbox.length} in Inbox {v.inbox.length === 1 ? "needs" : "need"} a day or area
           <Icon name="right" size={14} />
         </button>
       )}

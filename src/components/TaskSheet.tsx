@@ -139,7 +139,7 @@ function Editor({ task }: { task: Todo }) {
               Someday
             </Chip>
             <Chip on={when === null} onClick={() => save({ when: null })}>
-              Anytime
+              No day
             </Chip>
             <label className="chip chip-date">
               <Icon name="calendar" size={14} />

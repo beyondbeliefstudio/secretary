@@ -1,7 +1,6 @@
 // Internal reads and writes behind Claude's sorting and planning. app.ts and mcp.ts hold the public API.
 import { internalMutation, internalQuery } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import {
   addDays,
@@ -66,6 +65,8 @@ async function applyItems(ctx: MutationCtx, today: string, items: Item[]) {
   const now = new Date().toISOString();
   const area = (x: unknown) => (typeof x === "string" && areaKeys.has(x) ? x : "inbox");
   const done: string[] = [];
+  // Where new things went, so the app can say "2 for today, 3 in your inbox"
+  const where = { today: 0, upcoming: 0, inbox: 0, someday: 0, lists: 0, notes: 0, other: 0 };
 
   for (const it of items) {
     switch (it.type) {
@@ -102,7 +103,12 @@ async function applyItems(ctx: MutationCtx, today: string, items: Item[]) {
             created_at: now,
           }),
         );
-        done.push(`Task: ${str(it.title) ?? "Untitled"}`);
+        const spot = w.someday ? "Someday" : !w.when || a === "inbox" ? "Inbox" : w.when <= today ? "Today" : dayLabel(w.when, today);
+        if (w.someday) where.someday++;
+        else if (!w.when || a === "inbox") where.inbox++;
+        else if (w.when <= today) where.today++;
+        else where.upcoming++;
+        done.push(`${spot}: ${str(it.title) ?? "Untitled"}`);
         break;
       }
       case "list_item": {
@@ -115,11 +121,13 @@ async function applyItems(ctx: MutationCtx, today: string, items: Item[]) {
           status: "open",
           created_at: now,
         });
+        where.lists++;
         done.push(`${list}: ${str(it.title)}`);
         break;
       }
       case "note":
         await ctx.db.insert("notes", { text: str(it.title) ?? "", area: area(it.area), pinned: false, created_at: now });
+        where.notes++;
         done.push(`Note: ${str(it.title)}`);
         break;
       case "done": {
@@ -204,7 +212,11 @@ async function applyItems(ctx: MutationCtx, today: string, items: Item[]) {
         continue;
     }
   }
-  return done;
+  return { done, where };
+}
+
+function dayLabel(date: string, today: string) {
+  return date === addDays(today, 1) ? "Tomorrow" : `${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][weekday(date) - 1]} ${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 }
 
 export const apply = internalMutation({
@@ -298,6 +310,7 @@ export const applyPlan = internalMutation({
         order: i++,
         focus: top.has(raw),
         someday: false,
+        suggest: undefined,
       });
     }
     const found = await ctx.db
@@ -347,32 +360,54 @@ export const setSteps = internalMutation({
   },
 });
 
+/** The inbox: open tasks with no day yet, or no area. */
 export const inboxTodos = internalQuery({
-  args: {},
-  handler: async (ctx) => {
+  args: { missingOnly: v.boolean() },
+  handler: async (ctx, { missingOnly }) => {
     const open = await openTodos(ctx);
-    return open.filter((t) => t.inbox).slice(0, 60).map((t) => ({ id: t._id, title: t.title, notes: t.notes.slice(0, 200) }));
+    return open
+      .filter((t) => !t.someday && (!t.when || t.inbox) && (!missingOnly || !t.suggest))
+      .slice(0, 40)
+      .map((t) => ({ id: t._id, title: t.title, notes: t.notes.slice(0, 200), area: t.inbox ? null : t.area, when: t.when ?? null, due: t.due ?? null, estimate: t.estimate, priority: t.priority }));
   },
 });
 
-export const applyInbox = internalMutation({
-  args: { today: v.string(), items: v.array(v.object({ id: v.string(), area: v.optional(v.string()), title: v.optional(v.string()), when: v.optional(v.string()) })) },
+/** How many minutes are already planned on each of the next days, so Claude spreads things out. */
+export const dayLoads = internalQuery({
+  args: { today: v.string() },
+  handler: async (ctx, { today }) => {
+    const open = await openTodos(ctx);
+    const out: Record<string, number> = {};
+    for (let i = 0; i < 8; i++) out[addDays(today, i)] = 0;
+    for (const t of open) if (t.when && t.when in out) out[t.when] += t.estimate;
+    return out;
+  },
+});
+
+export const setSuggestions = internalMutation({
+  args: {
+    today: v.string(),
+    items: v.array(v.object({ id: v.string(), question: v.string(), when: v.optional(v.string()), area: v.optional(v.string()), title: v.optional(v.string()) })),
+  },
   handler: async (ctx, { today, items }) => {
     const keys = new Set((await ctx.db.query("areas").take(50)).map((a) => a.key));
-    let moved = 0;
+    let n = 0;
     for (const it of items) {
       const id = ctx.db.normalizeId("todos", it.id);
       const t = id ? await ctx.db.get(id) : null;
-      if (!id || !t || !t.inbox) continue;
-      const patch: Record<string, unknown> = {};
-      if (it.area && keys.has(it.area)) Object.assign(patch, { area: it.area, inbox: false });
-      if (it.title) patch.title = it.title;
-      if (it.when) Object.assign(patch, whenFields(it.when, today), { when_by: "claude" as const });
-      if (Object.keys(patch).length) {
-        await ctx.db.patch(id as Id<"todos">, patch);
-        if (patch.inbox === false) moved++;
-      }
+      if (!id || !t || t.status !== "open") continue;
+      const when = it.when === "someday" || (isDate(it.when) && it.when >= today) ? it.when : undefined;
+      await ctx.db.patch(id, {
+        suggest: clean({
+          question: it.question.slice(0, 140),
+          when,
+          area: it.area && keys.has(it.area) ? it.area : undefined,
+          title: it.title?.trim() ? it.title.trim().slice(0, 120) : undefined,
+        }),
+      });
+      n++;
     }
-    return moved;
+    return n;
   },
 });
+

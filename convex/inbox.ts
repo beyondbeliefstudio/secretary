@@ -10,6 +10,7 @@ import { transcribe } from "./transcribe";
 
 const KINDS = ["task", "today", "list", "note", "done"];
 
+export type Where = { today: number; upcoming: number; inbox: number; someday: number; lists: number; notes: number; other: number };
 export type Proposal = Record<string, unknown> & { type: string; label: string };
 type Sorted = { items: Proposal[]; summary: string; confirmation: string };
 
@@ -69,15 +70,17 @@ export const handleText = internalAction({
     list: v.optional(v.string()),
     review: v.optional(v.boolean()),
   },
-  handler: async (ctx, { text, source, kind, list, review }): Promise<{ message: string; summary: string; items?: Proposal[] }> => {
+  handler: async (ctx, { text, source, kind, list, review }): Promise<{ message: string; summary: string; items?: Proposal[]; where?: Where }> => {
     const sorted = await sortNote(ctx, text, kind, list);
     const proposals = sorted.items.map((it) => ({ ...it, label: label(it, sorted.titles) }));
     if (review) return { message: sorted.confirmation, summary: sorted.summary, items: proposals };
 
     const id = await ctx.runMutation(internal.data.logCapture, { text, source });
-    await ctx.runMutation(internal.data.apply, { today: nyNow().date, items: sorted.items });
+    const r: { done: string[]; where: Where } = await ctx.runMutation(internal.data.apply, { today: nyNow().date, items: sorted.items });
     await ctx.runMutation(internal.data.setCaptureResult, { id, result: sorted.confirmation, summary: sorted.summary });
-    return { message: sorted.confirmation, summary: sorted.summary };
+    // New inbox tasks get Claude's questions right away
+    if (r.where.inbox) await ctx.scheduler.runAfter(0, internal.assist.suggestInbox, { missingOnly: true });
+    return { message: sorted.confirmation, summary: sorted.summary, where: r.where };
   },
 });
 

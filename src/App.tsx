@@ -11,6 +11,7 @@ import Icon from "./components/Icon";
 import TodayPage from "./pages/TodayPage";
 import UpcomingPage from "./pages/UpcomingPage";
 import ViewPage from "./pages/ViewPage";
+import InboxPage from "./pages/InboxPage";
 import LogbookPage from "./pages/LogbookPage";
 import AreaPage from "./pages/AreaPage";
 import ListsPage from "./pages/ListsPage";
@@ -130,8 +131,9 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
 
 function Page({ route, go, onSignOut }: { route: string; go: (r: string) => void; onSignOut: () => void }) {
   if (route === "today") return <TodayPage go={go} />;
-  if (route === "upcoming") return <UpcomingPage />;
-  if (route === "inbox" || route === "anytime" || route === "someday") return <ViewPage view={route} />;
+  if (route === "upcoming") return <UpcomingPage go={go} />;
+  if (route === "inbox" || route === "anytime") return <InboxPage />;
+  if (route === "someday") return <ViewPage view="someday" />;
   if (route === "logbook") return <LogbookPage />;
   if (route === "lists") return <ListsPage focus={null} go={go} />;
   if (route.startsWith("list/")) return <ListsPage focus={route.slice(5)} go={go} />;
@@ -155,7 +157,6 @@ const MAIN = [
   { id: "inbox", label: "Inbox", icon: "inbox" },
   { id: "today", label: "Today", icon: "today" },
   { id: "upcoming", label: "Upcoming", icon: "upcoming" },
-  { id: "anytime", label: "Anytime", icon: "anytime" },
   { id: "someday", label: "Someday", icon: "someday" },
   { id: "logbook", label: "Logbook", icon: "logbook" },
 ] as const;
@@ -173,7 +174,7 @@ function NavLink({ on, onClick, icon, label, count, style, dot }: { on: boolean;
 function Sidebar({ route, go }: { route: string; go: (r: string) => void }) {
   const { v, byArea, areas } = useCounts();
   const { lists } = useHome();
-  const counts: Record<string, number> = { inbox: v.inbox.length, today: v.today.length, upcoming: v.upcoming.length, anytime: v.anytime.length };
+  const counts: Record<string, number> = { inbox: v.inbox.length, today: v.today.length, upcoming: v.upcoming.length };
   return (
     <aside className="sidebar" aria-label="Navigation">
       <div className="workspace-head">
@@ -217,7 +218,7 @@ function TabBar({ route, go }: { route: string; go: (r: string) => void }) {
   const { v } = useCounts();
   const tabs = [
     { id: "today", label: "Today", icon: "today", n: v.today.length },
-    { id: "upcoming", label: "Upcoming", icon: "upcoming", n: 0 },
+    { id: "upcoming", label: "Upcoming", icon: "upcoming", n: v.upcoming.length },
     { id: "inbox", label: "Inbox", icon: "inbox", n: v.inbox.length },
     { id: "lists", label: "Lists", icon: "lists", n: 0 },
     { id: "more", label: "More", icon: "menu", n: 0 },
@@ -256,7 +257,6 @@ function MorePage({ go }: { go: (r: string) => void }) {
       </header>
       <div className="more-group">
         <Row to="dump" icon="dump" label="Brain dump" />
-        <Row to="anytime" icon="anytime" label="Anytime" n={v.anytime.length} />
         <Row to="someday" icon="someday" label="Someday" n={v.someday.length} />
         <Row to="logbook" icon="logbook" label="Logbook" />
         <Row to="notes" icon="notes" label="Notes" />

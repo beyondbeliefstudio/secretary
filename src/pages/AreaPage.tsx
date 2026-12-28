@@ -8,7 +8,8 @@ export default function AreaPage({ areaKey, go }: { areaKey: string; go: (r: str
   if (!area) return <p className="loading">That area doesn't exist anymore.</p>;
   const mine = todos.filter((t) => t.area === areaKey);
   const v = views(mine, today);
-  const total = v.today.length + v.upcoming.length + v.anytime.length + v.someday.length;
+  const noDay = v.inbox.filter((t) => !t.when);
+  const total = v.today.length + v.upcoming.length + noDay.length + v.someday.length;
 
   return (
     <div className="page" style={areaStyle(area.color)}>
@@ -43,9 +44,9 @@ export default function AreaPage({ areaKey, go }: { areaKey: string; go: (r: str
           </ul>
         </Section>
       )}
-      <Section title="Anytime" count={v.anytime.length}>
+      <Section title="No day yet" count={noDay.length}>
         <ul className="task-list">
-          {v.anytime.map((t) => (
+          {noDay.map((t) => (
             <TaskRow key={t._id} task={t} showArea={false} />
           ))}
         </ul>

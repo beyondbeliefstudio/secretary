@@ -20,7 +20,7 @@ const TOOLS = [
   {
     name: "list_tasks",
     title: "List tasks",
-    description: "Open tasks by view: today, tomorrow, upcoming (scheduled later), anytime (no date), someday, inbox (unsorted), or all. Optional area (name or key) and search text.",
+    description: "Open tasks by view: today, tomorrow, upcoming (scheduled later), inbox (no date yet or no area), someday, or all. Optional area (name or key) and search text.",
     inputSchema: {
       type: "object",
       properties: {
@@ -80,7 +80,7 @@ const TOOLS = [
   {
     name: "update_task",
     title: "Update a task",
-    description: "Change one task. when: today, tomorrow, anytime, someday or YYYY-MM-DD. due: YYYY-MM-DD. area: name or key. priority: high, normal or low. notes are appended.",
+    description: "Change one task. when: today, tomorrow, someday or YYYY-MM-DD (anytime clears the day and sends it to the inbox). due: YYYY-MM-DD. area: name or key. priority: high, normal or low. notes are appended.",
     inputSchema: {
       type: "object",
       properties: {
