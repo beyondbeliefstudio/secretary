@@ -96,7 +96,8 @@ export const editTask = internalAction({
       ].join("\n"),
       EDIT_SCHEMA,
     );
-    await ctx.runMutation(internal.data.applyEdit, { id, today: now.date, edit: out });
-    return out.reply?.trim() || "Updated.";
+    const said: string[] = await ctx.runMutation(internal.data.applyEdit, { id, today: now.date, edit: out });
+    // Say what actually changed; Claude's own reply only when nothing did
+    return said.length ? `Updated: ${said.join(", ")}` : out.reply?.trim() || "Nothing to change.";
   },
 });

@@ -1,6 +1,7 @@
 // Internal reads and writes behind Claude's sorting and planning. app.ts and mcp.ts hold the public API.
 import { internalMutation, internalQuery } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
 import {
   addDays,
@@ -47,6 +48,63 @@ export const context = internalQuery({
     };
   },
 });
+
+
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const shortDay = (d: string, today: string) => (d === today ? "today" : d === addDays(today, 1) ? "tomorrow" : `${DAYS[weekday(d) - 1]} ${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`);
+const clock12 = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
+
+/** Turns a requested change into a patch plus plain words for each change ("moved to Fri 1/2", "+2 steps"). */
+function editPatch(t: Doc<"todos">, e: Record<string, any>, today: string, areaNames: Map<string, string>) {
+  const patch: Record<string, unknown> = {};
+  const said: string[] = [];
+  const s = (x: unknown) => (typeof x === "string" && x.trim() ? x.trim() : undefined);
+  if (s(e.title) && s(e.title) !== t.title) { patch.title = s(e.title); said.push(`renamed to "${s(e.title)}"`); }
+  if (s(e.notes_add)) { patch.notes = t.notes ? `${t.notes}\n${s(e.notes_add)}` : s(e.notes_add); said.push("added a note"); }
+  if (typeof e.area === "string" && areaNames.has(e.area) && e.area !== t.area) { Object.assign(patch, { area: e.area, inbox: false }); said.push(`moved to ${areaNames.get(e.area)}`); }
+  if (e.when === "someday") { Object.assign(patch, { someday: true, when: undefined, focus: false }); said.push("moved to Someday"); }
+  else if (e.when === "none") { Object.assign(patch, { someday: false, when: undefined, focus: false }); said.push("cleared the day"); }
+  else if (isDate(e.when)) { const d = e.when < today ? today : e.when; Object.assign(patch, { someday: false, when: d, when_by: "chris" }); if (d !== t.when) said.push(`set for ${shortDay(d, today)}`); }
+  if (e.due === "none") { patch.due = undefined; said.push("removed the deadline"); }
+  else if (isDate(e.due)) { patch.due = e.due; said.push(`due ${shortDay(e.due, today)}`); }
+  if (e.due_time === "none") { patch.due_time = undefined; said.push("removed the time"); }
+  else if (isTime(e.due_time)) { patch.due_time = e.due_time; said.push(`at ${clock12(e.due_time)}`); }
+  if (typeof e.estimate === "number" && e.estimate > 0 && Math.round(e.estimate) !== t.estimate) { patch.estimate = Math.round(e.estimate); said.push(`about ${patch.estimate} min`); }
+  if (e.priority && asPriority(e.priority) !== t.priority) { patch.priority = asPriority(e.priority); said.push(`${patch.priority} priority`); }
+  if (typeof e.top3 === "boolean" && e.top3 !== t.focus) { patch.focus = e.top3; said.push(e.top3 ? "added to Top 3" : "taken out of Top 3"); }
+  if (e.stop_repeating === true && t.recurrence) { patch.recurrence = undefined; said.push("stopped repeating"); }
+  else if (e.recurrence && ["day", "week", "month"].includes(e.recurrence.every)) {
+    patch.recurrence = clean({
+      every: e.recurrence.every,
+      weekdays: Array.isArray(e.recurrence.weekdays) && e.recurrence.weekdays.length ? e.recurrence.weekdays : undefined,
+      monthday: typeof e.recurrence.monthday === "number" ? e.recurrence.monthday : undefined,
+    });
+    said.push(`repeats every ${e.recurrence.every}`);
+  }
+  const texts = (x: unknown) => (Array.isArray(x) ? x.filter((y): y is string => typeof y === "string" && !!y.trim()).map((y) => y.trim().replace(/^\[[ x]\]\s*/, "")) : []);
+  const add = texts(e.add_steps);
+  const check = new Set(texts(e.check_steps).map((x) => x.toLowerCase()));
+  const drop = new Set(texts(e.remove_steps).map((x) => x.toLowerCase()));
+  if (add.length || check.size || drop.size) {
+    const old = t.steps ?? [];
+    const kept = old.filter((st) => !drop.has(st.text.toLowerCase()));
+    let checked = 0;
+    const next = kept.map((st) => (check.has(st.text.toLowerCase()) && !st.done ? (checked++, { ...st, done: true }) : st));
+    patch.steps = [...next, ...add.map((text) => ({ text, done: false }))];
+    if (add.length) said.push(`+${add.length} ${add.length === 1 ? "step" : "steps"}`);
+    if (checked) said.push(`checked ${checked} ${checked === 1 ? "step" : "steps"}`);
+    if (old.length - kept.length) said.push(`removed ${old.length - kept.length} ${old.length - kept.length === 1 ? "step" : "steps"}`);
+  }
+  // A day and an area answer Claude's inbox question
+  const when = "when" in patch ? patch.when : t.when;
+  const inbox = "inbox" in patch ? patch.inbox : t.inbox;
+  if (t.suggest && (when || patch.someday) && !inbox) patch.suggest = undefined;
+  return { patch, said };
+}
+
+async function areaNameMap(ctx: MutationCtx) {
+  return new Map((await ctx.db.query("areas").take(50)).map((a) => [a.key, a.name] as [string, string]));
+}
 
 type Item = Record<string, unknown> & { type: string };
 
@@ -164,17 +222,10 @@ async function applyItems(ctx: MutationCtx, today: string, items: Item[]) {
         const tid = typeof it.task_id === "string" ? ctx.db.normalizeId("todos", it.task_id) : null;
         const t = tid ? await ctx.db.get(tid) : null;
         if (!tid || !t) continue;
-        const patch: Record<string, unknown> = {};
-        if (str(it.title)) patch.title = str(it.title);
-        if (str(it.notes)) patch.notes = t.notes ? `${t.notes}\n${str(it.notes)}` : str(it.notes);
-        if (typeof it.area === "string" && areaKeys.has(it.area)) Object.assign(patch, { area: it.area, inbox: false });
-        if (it.when !== undefined && it.when !== null) Object.assign(patch, whenFields(it.when, today));
-        if (isDate(it.due)) patch.due = it.due;
-        if (isTime(it.due_time)) patch.due_time = it.due_time;
-        if (typeof it.estimate === "number" && it.estimate > 0) patch.estimate = Math.round(it.estimate);
-        if (it.priority) patch.priority = asPriority(it.priority);
-        await ctx.db.patch(tid, patch);
-        done.push(`Changed: ${t.title}`);
+        const names = await areaNameMap(ctx);
+        const { patch, said } = editPatch(t, { ...it, notes_add: it.notes, when: it.when === null ? undefined : it.when }, today, names);
+        if (Object.keys(patch).length) await ctx.db.patch(tid, patch);
+        done.push(`Changed: ${t.title}${said.length ? ` (${said.join(", ")})` : ""}`);
         break;
       }
       case "drop": {
@@ -412,48 +463,18 @@ export const setSuggestions = internalMutation({
 });
 
 
-/** Applies Claude's reading of a spoken edit to one task. */
+/** Applies Claude's reading of a spoken edit to one task. Returns what changed, in plain words. */
 export const applyEdit = internalMutation({
   args: { id: v.id("todos"), today: v.string(), edit: v.any() },
-  handler: async (ctx, { id, today, edit: e }) => {
+  handler: async (ctx, { id, today, edit: e }): Promise<string[]> => {
     const t = await ctx.db.get(id);
-    if (!t) return;
-    const keys = new Set((await ctx.db.query("areas").take(50)).map((a) => a.key));
-    const patch: Record<string, unknown> = {};
-    if (str(e.title)) patch.title = str(e.title);
-    if (str(e.notes_add)) patch.notes = t.notes ? `${t.notes}\n${str(e.notes_add)}` : str(e.notes_add);
-    if (typeof e.area === "string" && keys.has(e.area)) Object.assign(patch, { area: e.area, inbox: false });
-    if (e.when === "someday") Object.assign(patch, { someday: true, when: undefined, focus: false });
-    else if (e.when === "none") Object.assign(patch, { someday: false, when: undefined, focus: false });
-    else if (isDate(e.when)) Object.assign(patch, { someday: false, when: e.when < today ? today : e.when, when_by: "chris" });
-    if (e.due === "none") patch.due = undefined;
-    else if (isDate(e.due)) patch.due = e.due;
-    if (e.due_time === "none") patch.due_time = undefined;
-    else if (isTime(e.due_time)) patch.due_time = e.due_time;
-    if (typeof e.estimate === "number" && e.estimate > 0) patch.estimate = Math.round(e.estimate);
-    if (e.priority) patch.priority = asPriority(e.priority);
-    if (typeof e.top3 === "boolean") patch.focus = e.top3;
-    if (e.stop_repeating === true) patch.recurrence = undefined;
-    else if (e.recurrence && ["day", "week", "month"].includes(e.recurrence.every)) {
-      patch.recurrence = clean({
-        every: e.recurrence.every,
-        weekdays: Array.isArray(e.recurrence.weekdays) && e.recurrence.weekdays.length ? e.recurrence.weekdays : undefined,
-        monthday: typeof e.recurrence.monthday === "number" ? e.recurrence.monthday : undefined,
-      });
-    }
-    const texts = (x: unknown) => (Array.isArray(x) ? x.filter((y): y is string => typeof y === "string" && !!y.trim()).map((y) => y.trim()) : []);
-    const add = texts(e.add_steps), check = new Set(texts(e.check_steps).map((x) => x.toLowerCase())), drop = new Set(texts(e.remove_steps).map((x) => x.toLowerCase()));
-    if (add.length || check.size || drop.size) {
-      patch.steps = [
-        ...(t.steps ?? []).filter((st) => !drop.has(st.text.toLowerCase())).map((st) => (check.has(st.text.toLowerCase()) ? { ...st, done: true } : st)),
-        ...add.map((text) => ({ text, done: false })),
-      ];
-    }
-    // A day and an area answer Claude's inbox question
-    const when = "when" in patch ? patch.when : t.when;
-    const inbox = "inbox" in patch ? patch.inbox : t.inbox;
-    if (t.suggest && (when || patch.someday) && !inbox) patch.suggest = undefined;
+    if (!t) return [];
+    const { patch, said } = editPatch(t, e, today, await areaNameMap(ctx));
     if (Object.keys(patch).length) await ctx.db.patch(id, patch);
-    if (e.mark_done === true && t.status === "open") await completeTodo(ctx, id, today);
+    if (e.mark_done === true && t.status === "open") {
+      await completeTodo(ctx, id, today);
+      said.push("marked done");
+    }
+    return said;
   },
 });

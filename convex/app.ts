@@ -375,15 +375,15 @@ export const removeName = mutation({
 /** The capture box and quick add: works like the Action button. */
 export const send = action({
   args: { key, text: v.string(), kind: v.optional(v.string()), list: v.optional(v.string()) },
-  handler: async (ctx, { key: k, text, kind, list }): Promise<{ message: string; where: Where | null }> => {
+  handler: async (ctx, { key: k, text, kind, list }): Promise<{ message: string; where: Where | null; done: string[] }> => {
     assertKey(k);
-    const r: { message: string; where?: Where } = await ctx.runAction(internal.inbox.handleText, {
+    const r: { message: string; where?: Where; done?: string[] } = await ctx.runAction(internal.inbox.handleText, {
       text,
       source: "web",
       ...(kind ? { kind } : {}),
       ...(list ? { list } : {}),
     });
-    return { message: r.message, where: r.where ?? null };
+    return { message: r.message, where: r.where ?? null, done: r.done ?? [] };
   },
 });
 

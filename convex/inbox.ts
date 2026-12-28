@@ -70,7 +70,7 @@ export const handleText = internalAction({
     list: v.optional(v.string()),
     review: v.optional(v.boolean()),
   },
-  handler: async (ctx, { text, source, kind, list, review }): Promise<{ message: string; summary: string; items?: Proposal[]; where?: Where }> => {
+  handler: async (ctx, { text, source, kind, list, review }): Promise<{ message: string; summary: string; items?: Proposal[]; where?: Where; done?: string[] }> => {
     const sorted = await sortNote(ctx, text, kind, list);
     const proposals = sorted.items.map((it) => ({ ...it, label: label(it, sorted.titles) }));
     if (review) return { message: sorted.confirmation, summary: sorted.summary, items: proposals };
@@ -80,7 +80,7 @@ export const handleText = internalAction({
     await ctx.runMutation(internal.data.setCaptureResult, { id, result: sorted.confirmation, summary: sorted.summary });
     // New inbox tasks get Claude's questions right away
     if (r.where.inbox) await ctx.scheduler.runAfter(0, internal.assist.suggestInbox, { missingOnly: true });
-    return { message: sorted.confirmation, summary: sorted.summary, where: r.where };
+    return { message: sorted.confirmation, summary: sorted.summary, where: r.where, done: r.done };
   },
 });
 

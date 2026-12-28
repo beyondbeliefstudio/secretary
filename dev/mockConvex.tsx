@@ -131,7 +131,7 @@ export function useAction(ref: Any) {
   if (!actions.has(name))
     actions.set(name, async (a: Any) => {
       await new Promise((r) => setTimeout(r, 600));
-      if (name === "app:send") return { message: `Added (preview): ${String(a.text).slice(0, 50)}`, where: { today: 1, upcoming: 0, inbox: 2, someday: 0, lists: 0, notes: 0, other: 0 } };
+      if (name === "app:send") return { message: `Added (preview): ${String(a.text).slice(0, 50)}`, where: { today: 1, upcoming: 0, inbox: 0, someday: 0, lists: 0, notes: 0, other: 0 }, done: ["Today: Go food shopping at Aldi", "Changed: Call the HVAC company about the upstairs vent (set for Fri 1/1, high priority, +2 steps)", "Changed: Finish the Duda feature comparison deck (added to Top 3)", "Done: Order Rory's golf lesson package"] };
       if (name === "app:commitDump") return { done: ["a", "b", "c"], where: { today: 1, upcoming: 1, inbox: 1, someday: 0, lists: 0, notes: 0, other: 0 } };
       if (name === "app:planDay") return { summary: "Planned (preview)", count: 5 };
       if (name === "app:breakdown") return [];

@@ -139,6 +139,8 @@ export const brief = (t: Doc<"todos">) =>
     pushed: t.pushed || undefined,
     repeats: t.recurrence ? true : undefined,
     inbox: t.inbox || undefined,
+    top3: t.focus || undefined,
+    steps: t.steps?.length ? t.steps.map((s) => `${s.done ? "[x]" : "[ ]"} ${s.text}`) : undefined,
   });
 
 export const PRIORITY = ["high", "normal", "low"] as const;

@@ -3,9 +3,8 @@ import { useAction, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { useKey } from "../session";
-import { useArea, useHome, views, type Todo } from "../lib/store";
+import { useHome, views, type Todo } from "../lib/store";
 import { useUI } from "../lib/ui";
-import { friendlyDay, quickDays } from "../lib/dates";
 import { friendlyError } from "../lib/errors";
 import TaskRow, { Section } from "../components/TaskRow";
 import Icon from "../components/Icon";
@@ -13,25 +12,10 @@ import Icon from "../components/Icon";
 /** One inbox task with Claude's question under it and one-tap answers. */
 function InboxCard({ task, thinking }: { task: Todo; thinking: boolean }) {
   const key = useKey();
-  const { today } = useHome();
-  const { openTask, toast } = useUI();
-  const accept = useMutation(api.app.acceptSuggestion);
+  const { openTask } = useUI();
   const dismiss = useMutation(api.app.dismissSuggestion);
-  const update = useMutation(api.app.updateTodo);
   const s = task.suggest;
-  const area = useArea(s?.area ?? task.area);
-  const q = quickDays(today);
   const id = task._id as Id<"todos">;
-
-  const pick = (when: string) => {
-    void update({ key, id, when });
-    toast(`Moved to ${when === "someday" ? "Someday" : friendlyDay(when, today)}`);
-  };
-
-  const parts = [
-    s?.when ? (s.when === "someday" ? "Someday" : friendlyDay(s.when, today)) : null,
-    s?.area ? area.name : null,
-  ].filter(Boolean);
 
   return (
     <div className="inbox-card">
@@ -43,21 +27,7 @@ function InboxCard({ task, thinking }: { task: Todo; thinking: boolean }) {
         <div className="ask-body">
           <p className="ask-q">{s ? s.question : thinking ? "Claude is looking at this..." : "When do you want to do this?"}</p>
           {s?.title && s.title !== task.title && <p className="ask-note">Rename to "{s.title}"</p>}
-          <div className="ask-actions">
-            {s && parts.length > 0 && (
-              <button
-                className="chip chip-yes"
-                onClick={() => {
-                  void accept({ key, id });
-                  toast(`Filed: ${parts.join(", ")}`);
-                }}
-              >
-                <Icon name="check" size={13} />
-                {parts.join(" · ")}
-              </button>
-            )}
-            {s?.when !== q.today && <button className="chip" onClick={() => pick(q.today)}>Today</button>}
-            {s?.when !== q.tomorrow && <button className="chip" onClick={() => pick(q.tomorrow)}>Tomorrow</button>}
+          <div className="ask-actions ask-actions-one">
             <button className="chip" onClick={() => openTask(task._id)}>
               Edit
             </button>

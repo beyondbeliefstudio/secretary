@@ -4,7 +4,7 @@ import { api } from "../../convex/_generated/api";
 import { useKey } from "../session";
 import { useHome } from "../lib/store";
 import { useUI } from "../lib/ui";
-import { routeLabel, whereText } from "../lib/where";
+import { whereText } from "../lib/where";
 import { friendlyError } from "../lib/errors";
 import { useRecorder } from "../lib/useRecorder";
 import Icon from "./Icon";
@@ -23,7 +23,7 @@ type Kind = (typeof KINDS)[number]["id"];
 export function CaptureBox({ autoFocus, onSent, compact }: { autoFocus?: boolean; onSent?: () => void; compact?: boolean }) {
   const key = useKey();
   const { lists, transcription } = useHome();
-  const { toast } = useUI();
+  const { toast, showResult } = useUI();
   const send = useAction(api.app.send);
   const [text, setText] = useState("");
   const [kind, setKind] = useState<Kind>("auto");
@@ -44,8 +44,7 @@ export function CaptureBox({ autoFocus, onSent, compact }: { autoFocus?: boolean
     setBusy(true);
     try {
       const r = await send({ key, text: note, ...(kind !== "auto" ? { kind } : {}), ...(kind === "list" && list ? { list } : {}) });
-      const w = whereText(r.where);
-      toast(w.text ? `${r.message} (${w.text})` : r.message, w.route ? { label: routeLabel[w.route], run: () => (window.location.hash = w.route!) } : undefined);
+      showResult({ lines: r.done, summary: r.message, route: whereText(r.where).route });
       setText("");
       setKind("auto");
       setList(null);

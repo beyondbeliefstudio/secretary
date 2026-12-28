@@ -657,3 +657,26 @@ select, .inline-fields input, .field-row > input, .field-stack > textarea, .area
   /* Fields you type into: 16px so iPhone doesn't zoom in */
   input, textarea, select, .editor-title, .editor-notes, .quick-add input, .new-list input, .search input, .capture-bar textarea { font-size: 16px; }
 }
+/* Inbox: one line of actions, Claude's pick first */
+.ask-actions-one { flex-wrap: nowrap; align-items: center; }
+.ask-actions-one .chip-yes { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-actions-one .chip:not(.chip-yes) { flex: none; }
+
+/* ---------- What the + box just did ---------- */
+.result-card {
+  position: fixed; z-index: 40; left: 12px; right: 12px; bottom: calc(var(--tab-h, 64px) + env(safe-area-inset-bottom) + 12px);
+  max-width: 460px; margin: 0 auto; padding: 10px 12px 12px; border-radius: 16px;
+  background: var(--surface); box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--line-2); animation: rise 180ms ease;
+}
+@media (min-width: 960px) { .result-card { left: auto; right: 24px; bottom: 24px; width: 420px; } }
+.result-head { display: flex; align-items: center; justify-content: space-between; }
+.result-title { font-weight: 600; font-size: 13.5px; }
+.result-head .icon-btn { width: 30px; height: 30px; }
+.result-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; max-height: 40vh; overflow-y: auto; }
+.result-list li { display: flex; gap: 8px; align-items: baseline; font-size: 13px; line-height: 1.35; }
+.result-kind {
+  flex: none; font-size: 11px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent);
+  padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+}
+.result-text { color: var(--ink); margin: 0; overflow-wrap: anywhere; }
+.result-go { margin-top: 10px; }

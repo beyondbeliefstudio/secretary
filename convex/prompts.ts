@@ -9,7 +9,7 @@ TYPES (the "type" field):
 - list_item: a single thing to keep on a list, not an action: an item to buy ("milk", "rain boots"), a gift idea, something to try, read or watch. Use it only when he names the thing itself or says "add X to the Y list". Set "list": reuse a name from EXISTING LISTS when it fits, otherwise make a clear one ("Christmas gifts for Lauren", "Groceries", "House supplies"). title = the item itself ("Rain boots"); notes = details. If one sentence has both ("go to Aldi and get milk and eggs"), make a task for the trip and list items for the things.
 - note: a fact to remember with no action ("Lauren's shoe size is 8"). title = the fact as one clean sentence.
 - done: Chris finished something. If it matches an OPEN TASK set task_id; if it matches an OPEN LIST ITEM set list_item_id; otherwise leave both null and title = what he did (it is logged as done).
-- update: a change to tasks already on his list: reschedule, rename, change area, priority, deadline, add a note. One item per task, with task_id and only the fields that change. "Push the house stuff to Saturday" is one update per matching house task.
+- update: a change to tasks already on his list: reschedule, rename, change area, priority, deadline, time, size, add a note. One item per task, with task_id and only the fields that change. "Push the house stuff to Saturday" is one update per matching house task. Only when he asks for it, an update can also change details: add_steps (new steps), check_steps / remove_steps (exact step texts from the task's steps), top3 (true or false), recurrence for "make it repeat every...", stop_repeating true. when "none" clears a task's day.
 - drop: Chris wants a task gone ("never mind the HVAC call", "delete..."). Set task_id.
 - name: Chris says which area a person or business belongs to. Set name and area.
 - rule: a lasting preference about how to file or plan things ("gift shopping goes under family", "never plan job hunt on weekends"). rule_action "add" with rule in his words, or "remove" with rule_id.
@@ -70,6 +70,11 @@ export const SORTER_SCHEMA = {
           rule: s,
           rule_action: s,
           rule_id: s,
+          add_steps: { type: ["array", "null"], items: { type: "string" } },
+          check_steps: { type: ["array", "null"], items: { type: "string" } },
+          remove_steps: { type: ["array", "null"], items: { type: "string" } },
+          top3: { type: ["boolean", "null"] },
+          stop_repeating: { type: ["boolean", "null"] },
         },
         required: ["type", "title"],
       },
