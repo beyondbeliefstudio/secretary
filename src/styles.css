@@ -579,3 +579,28 @@ select, .inline-fields input, .field-row > input, .field-stack > textarea, .area
 .date-group .task-list { border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
 .date-group .task-row { margin: 0; padding: 11px 12px; }
 .date-group .task-row:hover { border-radius: 0; }
+
+/* ---------- Task editor: floating "Tell Claude" ---------- */
+.ask-fab-wrap {
+  position: sticky; bottom: 0; z-index: 3; display: flex; justify-content: flex-end;
+  padding: 12px 14px calc(14px + env(safe-area-inset-bottom)); pointer-events: none;
+}
+.ask-fab-wrap > * { pointer-events: auto; }
+.ask-fab {
+  display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 18px 0 16px; border: 0; border-radius: 999px;
+  background: var(--accent); color: #fff; font-weight: 600; font-size: 15px; box-shadow: var(--shadow-lg); cursor: pointer;
+}
+.ask-fab .icon { color: #fff; }
+.ask-panel {
+  width: 100%; padding: 10px 12px 12px; border-radius: 16px; background: var(--surface);
+  box-shadow: var(--shadow-lg), inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+.ask-panel-head { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--ink); }
+.ask-panel-head > .icon { color: var(--accent); }
+.ask-panel-head .icon-btn { margin-left: auto; width: 32px; height: 32px; }
+.ask-input {
+  width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-2);
+  background: var(--surface-2); color: var(--ink); font: inherit; font-size: 16px; line-height: 1.4; resize: none;
+}
+.ask-input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 0; border-color: transparent; }
+.ask-panel-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }

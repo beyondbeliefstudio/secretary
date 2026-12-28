@@ -136,6 +136,7 @@ export function useAction(ref: Any) {
       if (name === "app:planDay") return { summary: "Planned (preview)", count: 5 };
       if (name === "app:breakdown") return [];
       if (name === "app:suggestInbox") return 0;
+      if (name === "app:editTask") return "Moved to Friday, high priority (preview)";
       if (name === "app:dump")
         return {
           summary: "Two tasks, a gift idea, and one thing you finished.",

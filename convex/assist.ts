@@ -4,7 +4,8 @@ import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { claudeJson, HAIKU } from "./claude";
 import { dayName, nyNow } from "./lib";
-import { BREAKDOWN_SCHEMA, BREAKDOWN_SYSTEM, INBOX_SCHEMA, INBOX_SYSTEM } from "./prompts";
+import { BREAKDOWN_SCHEMA, BREAKDOWN_SYSTEM, EDIT_SCHEMA, EDIT_SYSTEM, INBOX_SCHEMA, INBOX_SYSTEM } from "./prompts";
+import { addDays } from "./lib";
 
 export const breakdown = internalAction({
   args: { id: v.id("todos") },
@@ -58,5 +59,44 @@ export const suggestInbox = internalAction({
         ...(i.when ? { when: i.when } : {}),
       }));
     return await ctx.runMutation(internal.data.setSuggestions, { today: now.date, items: clean });
+  },
+});
+
+/** Chris says how to change one task; Claude turns it into field changes. */
+export const editTask = internalAction({
+  args: { id: v.id("todos"), text: v.string() },
+  handler: async (ctx, { id, text }): Promise<string> => {
+    const t = await ctx.runQuery(internal.data.getTodo, { id });
+    if (!t) return "That task is gone.";
+    const now = nyNow();
+    const c = await ctx.runQuery(internal.data.context, { today: now.date });
+    const out = await claudeJson<Record<string, unknown> & { reply?: string }>(
+      HAIKU,
+      EDIT_SYSTEM,
+      [
+        `TODAY: ${dayName(now.date)} ${now.date}. Tomorrow is ${dayName(addDays(now.date, 1))} ${addDays(now.date, 1)}.`,
+        `AREAS: ${JSON.stringify(c.areas)}`,
+        `KNOWN NAMES: ${JSON.stringify(c.names)}`,
+        `TASK: ${JSON.stringify({
+          title: t.title,
+          notes: t.notes.slice(0, 600),
+          area: t.area,
+          when: t.someday ? "someday" : t.when ?? null,
+          due: t.due ?? null,
+          due_time: t.due_time ?? null,
+          estimate: t.estimate,
+          priority: t.priority,
+          top3: t.focus,
+          recurrence: t.recurrence ?? null,
+          steps: (t.steps ?? []).map((st) => `${st.done ? "[x]" : "[ ]"} ${st.text}`),
+        })}`,
+        "",
+        "CHRIS SAYS:",
+        text,
+      ].join("\n"),
+      EDIT_SCHEMA,
+    );
+    await ctx.runMutation(internal.data.applyEdit, { id, today: now.date, edit: out });
+    return out.reply?.trim() || "Updated.";
   },
 });

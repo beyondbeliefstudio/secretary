@@ -411,3 +411,49 @@ export const setSuggestions = internalMutation({
   },
 });
 
+
+/** Applies Claude's reading of a spoken edit to one task. */
+export const applyEdit = internalMutation({
+  args: { id: v.id("todos"), today: v.string(), edit: v.any() },
+  handler: async (ctx, { id, today, edit: e }) => {
+    const t = await ctx.db.get(id);
+    if (!t) return;
+    const keys = new Set((await ctx.db.query("areas").take(50)).map((a) => a.key));
+    const patch: Record<string, unknown> = {};
+    if (str(e.title)) patch.title = str(e.title);
+    if (str(e.notes_add)) patch.notes = t.notes ? `${t.notes}\n${str(e.notes_add)}` : str(e.notes_add);
+    if (typeof e.area === "string" && keys.has(e.area)) Object.assign(patch, { area: e.area, inbox: false });
+    if (e.when === "someday") Object.assign(patch, { someday: true, when: undefined, focus: false });
+    else if (e.when === "none") Object.assign(patch, { someday: false, when: undefined, focus: false });
+    else if (isDate(e.when)) Object.assign(patch, { someday: false, when: e.when < today ? today : e.when, when_by: "chris" });
+    if (e.due === "none") patch.due = undefined;
+    else if (isDate(e.due)) patch.due = e.due;
+    if (e.due_time === "none") patch.due_time = undefined;
+    else if (isTime(e.due_time)) patch.due_time = e.due_time;
+    if (typeof e.estimate === "number" && e.estimate > 0) patch.estimate = Math.round(e.estimate);
+    if (e.priority) patch.priority = asPriority(e.priority);
+    if (typeof e.top3 === "boolean") patch.focus = e.top3;
+    if (e.stop_repeating === true) patch.recurrence = undefined;
+    else if (e.recurrence && ["day", "week", "month"].includes(e.recurrence.every)) {
+      patch.recurrence = clean({
+        every: e.recurrence.every,
+        weekdays: Array.isArray(e.recurrence.weekdays) && e.recurrence.weekdays.length ? e.recurrence.weekdays : undefined,
+        monthday: typeof e.recurrence.monthday === "number" ? e.recurrence.monthday : undefined,
+      });
+    }
+    const texts = (x: unknown) => (Array.isArray(x) ? x.filter((y): y is string => typeof y === "string" && !!y.trim()).map((y) => y.trim()) : []);
+    const add = texts(e.add_steps), check = new Set(texts(e.check_steps).map((x) => x.toLowerCase())), drop = new Set(texts(e.remove_steps).map((x) => x.toLowerCase()));
+    if (add.length || check.size || drop.size) {
+      patch.steps = [
+        ...(t.steps ?? []).filter((st) => !drop.has(st.text.toLowerCase())).map((st) => (check.has(st.text.toLowerCase()) ? { ...st, done: true } : st)),
+        ...add.map((text) => ({ text, done: false })),
+      ];
+    }
+    // A day and an area answer Claude's inbox question
+    const when = "when" in patch ? patch.when : t.when;
+    const inbox = "inbox" in patch ? patch.inbox : t.inbox;
+    if (t.suggest && (when || patch.someday) && !inbox) patch.suggest = undefined;
+    if (Object.keys(patch).length) await ctx.db.patch(id, patch);
+    if (e.mark_done === true && t.status === "open") await completeTodo(ctx, id, today);
+  },
+});

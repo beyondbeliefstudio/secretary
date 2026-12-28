@@ -447,6 +447,15 @@ export const suggestInbox = action({
   },
 });
 
+/** The floating Claude button in the task editor: say what to change. */
+export const editTask = action({
+  args: { key, id: v.id("todos"), text: v.string() },
+  handler: async (ctx, a): Promise<string> => {
+    assertKey(a.key);
+    return await ctx.runAction(internal.assist.editTask, { id: a.id, text: a.text.slice(0, 2000) });
+  },
+});
+
 /** Takes Claude's suggestion for an inbox task as it is. */
 export const acceptSuggestion = mutation({
   args: { key, id: v.id("todos") },

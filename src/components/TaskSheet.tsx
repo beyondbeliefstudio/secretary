@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAction, useMutation } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -73,6 +73,9 @@ function Editor({ task }: { task: Todo }) {
   const [step, setStep] = useState("");
   const [busy, setBusy] = useState(false);
   const id = task._id as Id<"todos">;
+  // When Claude edits the task, show its new title and notes
+  useEffect(() => setTitle(task.title), [task.title]);
+  useEffect(() => setNotes(task.notes), [task.notes]);
   const q = quickDays(today);
   const area = areas.find((a) => a.key === task.area) ?? INBOX_AREA;
   const done = task.status === "done";
@@ -311,6 +314,84 @@ function Editor({ task }: { task: Todo }) {
           Delete
         </button>
       </footer>
+      {!done && <AskClaude id={id} />}
+    </div>
+  );
+}
+
+/** The floating Claude button: say (or dictate with Wispr Flow) what to change about this task. */
+function AskClaude({ id }: { id: Id<"todos"> }) {
+  const key = useKey();
+  const { toast } = useUI();
+  const edit = useAction(api.app.editTask);
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (open) box.current?.focus();
+  }, [open]);
+
+  const send = async () => {
+    const say = text.trim();
+    if (!say || busy) return;
+    setBusy(true);
+    try {
+      const reply = await edit({ key, id, text: say });
+      toast(reply);
+      setText("");
+      setOpen(false);
+    } catch (e) {
+      toast(friendlyError(e, "Couldn't reach Claude."), undefined, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!open)
+    return (
+      <div className="ask-fab-wrap">
+        <button className="ask-fab" onClick={() => setOpen(true)} aria-label="Tell Claude what to change">
+          <Icon name="sparkle" size={18} />
+          Tell Claude
+        </button>
+      </div>
+    );
+
+  return (
+    <div className="ask-fab-wrap">
+      <div className="ask-panel">
+        <div className="ask-panel-head">
+          <Icon name="sparkle" size={15} />
+          <span>What should change?</span>
+          <button className="icon-btn" aria-label="Close" onClick={() => setOpen(false)}>
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+        <textarea
+          ref={box}
+          className="ask-input"
+          rows={3}
+          value={text}
+          disabled={busy}
+          placeholder={'"Move this to Friday, make it high priority, and add a step to email Tony"'}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+        />
+        <div className="ask-panel-foot">
+          <span className="muted small">Dictate with Wispr Flow, then send</span>
+          <button className="btn btn-primary btn-small btn-ai" onClick={() => void send()} disabled={!text.trim() || busy}>
+            <Icon name="send" size={14} />
+            {busy ? "Updating..." : "Update task"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

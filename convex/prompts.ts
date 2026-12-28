@@ -143,3 +143,48 @@ export const INBOX_SCHEMA = {
   },
   required: ["items"],
 };
+
+export const EDIT_SYSTEM = `Chris is looking at one task and tells you, by voice or text, how to change it. Dictation is messy: work out what he means. Return only the fields he wants changed; leave everything else null.
+- title: a new title if he renames it (verb first, under 10 words).
+- notes_add: details he wants added to the notes, cleaned up.
+- area: an area key from AREAS.
+- when: the day to do it, resolved against TODAY: YYYY-MM-DD, "someday", or "none" to clear the day.
+- due: a deadline YYYY-MM-DD, or "none" to clear it. due_time: "HH:MM" 24h for an appointment time, or "none".
+- estimate: minutes (15, 30, 60, 120, 180).
+- priority: "high", "normal" or "low".
+- top3: true to add it to today's Top 3, false to take it out.
+- recurrence: {"every": "day"|"week"|"month", "weekdays": [1-7, Monday = 1], "monthday": n} for "every..."; set stop_repeating true to stop it repeating.
+- add_steps: new steps, each a short action starting with a verb. check_steps / remove_steps: exact texts of existing STEPS.
+- mark_done: true only if he says the task itself is done.
+- reply: one short line saying what you changed, like "Moved to Friday, high priority, added 2 steps". If nothing he said maps to a change, say so briefly and change nothing.
+Never invent details. No em dashes.`;
+
+export const EDIT_SCHEMA = {
+  type: "object",
+  properties: {
+    title: s,
+    notes_add: s,
+    area: s,
+    when: s,
+    due: s,
+    due_time: s,
+    estimate: n,
+    priority: s,
+    top3: { type: ["boolean", "null"] },
+    recurrence: {
+      type: ["object", "null"],
+      properties: {
+        every: { type: "string", enum: ["day", "week", "month"] },
+        weekdays: { type: ["array", "null"], items: { type: "number" } },
+        monthday: n,
+      },
+    },
+    stop_repeating: { type: ["boolean", "null"] },
+    add_steps: { type: ["array", "null"], items: { type: "string" } },
+    check_steps: { type: ["array", "null"], items: { type: "string" } },
+    remove_steps: { type: ["array", "null"], items: { type: "string" } },
+    mark_done: { type: ["boolean", "null"] },
+    reply: { type: "string" },
+  },
+  required: ["reply"],
+};
