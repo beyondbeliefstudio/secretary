@@ -59,6 +59,7 @@ export const DEFAULT_AREAS = [
 ];
 
 export const DEFAULT_SETTINGS = { capacity: 120, weekend_capacity: 180, about: "" };
+export const DEFAULT_NOTIFY = { timed: true, lead: 15, nudge: true, nudge_at: "19:00", wrap: true, wrap_at: "22:00" };
 
 export async function getSettings(ctx: QueryCtx) {
   return (await ctx.db.query("settings").first()) ?? { ...DEFAULT_SETTINGS, _id: null };

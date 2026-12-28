@@ -8,6 +8,14 @@ export const recurrence = v.object({
 });
 
 export const step = v.object({ text: v.string(), done: v.boolean() });
+export const notify = v.object({
+  timed: v.boolean(), // reminder before tasks with a time
+  lead: v.number(), // minutes before
+  nudge: v.boolean(), // evening "running out of day"
+  nudge_at: v.string(), // HH:MM New York
+  wrap: v.boolean(), // night "didn't get done"
+  wrap_at: v.string(),
+});
 
 const status = v.union(v.literal("open"), v.literal("done"));
 
@@ -90,5 +98,19 @@ export default defineSchema({
     capacity: v.number(), // minutes of task work per weekday
     weekend_capacity: v.number(),
     about: v.string(), // what Claude should know about Chris's life
+    notify: v.optional(notify),
   }),
+
+  // ---------- Push notifications ----------
+  push_subs: defineTable({
+    endpoint: v.string(),
+    p256dh: v.string(),
+    auth: v.string(),
+    device: v.string(),
+    created_at: v.string(),
+  }).index("by_endpoint", ["endpoint"]),
+  // The app's own VAPID key pair, made the first time notifications are turned on
+  push_keys: defineTable({ public_key: v.string(), private_key: v.string() }),
+  // One row per notification sent, so nothing goes out twice
+  push_sent: defineTable({ key: v.string(), at: v.string() }).index("by_key", ["key"]),
 });

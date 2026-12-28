@@ -5,6 +5,9 @@ import App from "./App";
 import "./styles.css";
 
 const url = import.meta.env.VITE_CONVEX_URL as string | undefined;
+
+// The service worker carries push notifications; harmless where they aren't supported
+if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => {});
 const root = createRoot(document.getElementById("root")!);
 
 if (!url) {

@@ -5,6 +5,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { useKey } from "../session";
 import { useUI } from "../lib/ui";
 import Icon from "../components/Icon";
+import NotifySettings from "../components/NotifySettings";
 
 const SWATCHES = ["#5146e5", "#059669", "#ea580c", "#b45309", "#db2777", "#0891b2", "#7c3aed", "#dc2626", "#52525b"];
 const HOURS = [1, 1.5, 2, 3, 4, 5, 6];
@@ -55,6 +56,8 @@ export default function SettingsPage({ onSignOut }: { onSignOut: () => void }) {
           <h1 className="page-title">Settings</h1>
         </div>
       </header>
+
+      <NotifySettings />
 
       <section className="card settings-card">
         <h2 className="card-title">Areas</h2>

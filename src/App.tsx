@@ -12,6 +12,7 @@ import TodayPage from "./pages/TodayPage";
 import UpcomingPage from "./pages/UpcomingPage";
 import ViewPage from "./pages/ViewPage";
 import InboxPage from "./pages/InboxPage";
+import ReviewPage from "./pages/ReviewPage";
 import LogbookPage from "./pages/LogbookPage";
 import AreaPage from "./pages/AreaPage";
 import ListsPage from "./pages/ListsPage";
@@ -134,6 +135,7 @@ function Page({ route, go, onSignOut }: { route: string; go: (r: string) => void
   if (route === "upcoming") return <UpcomingPage go={go} />;
   if (route === "inbox" || route === "anytime") return <InboxPage />;
   if (route === "someday") return <ViewPage view="someday" />;
+  if (route === "review") return <ReviewPage go={go} />;
   if (route === "logbook") return <LogbookPage />;
   if (route === "lists") return <ListsPage focus={null} go={go} />;
   if (route.startsWith("list/")) return <ListsPage focus={route.slice(5)} go={go} />;

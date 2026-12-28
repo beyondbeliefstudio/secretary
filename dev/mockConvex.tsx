@@ -39,6 +39,8 @@ function run(name: string, args: Any): Any {
       return s.captures;
     case "app:settings":
       return { ...s.settings, areas: s.areas };
+    case "app:pushInfo":
+      return { publicKey: "preview", devices: [{ endpoint: "x", device: "iPhone" }], notify: s.notify ?? { timed: true, lead: 15, nudge: true, nudge_at: "19:00", wrap: true, wrap_at: "22:00" } };
     default:
       return undefined;
   }
@@ -89,6 +91,9 @@ export function useMutation(ref: Any) {
         if (g) patchTodo(a.id, { suggest: undefined, ...(g.area ? { area: g.area, inbox: false } : {}), ...(g.when ? { when: g.when } : {}) });
         break;
       }
+      case "app:saveNotify":
+        s.notify = a.notify;
+        break;
       case "app:dismissSuggestion":
         patchTodo(a.id, { suggest: undefined });
         break;

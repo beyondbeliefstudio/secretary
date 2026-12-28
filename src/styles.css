@@ -680,3 +680,44 @@ select, .inline-fields input, .field-row > input, .field-stack > textarea, .area
 }
 .result-text { color: var(--ink); margin: 0; overflow-wrap: anywhere; }
 .result-go { margin-top: 10px; }
+
+/* ---------- Notifications settings ---------- */
+.notify-help { font-size: 13.5px; color: var(--ink-2); }
+.notify-help p { margin: 0 0 6px; }
+.notify-help ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.notify-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; font-weight: 500; }
+.notify-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
+.notify-dot.is-on { background: #22c55e; }
+.notify-status .btn:first-of-type { margin-left: auto; }
+.notify-list { display: grid; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.notify-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; padding: 10px 12px; }
+.notify-row + .notify-row { box-shadow: inset 0 1px 0 var(--line); }
+.notify-name { margin: 0; font-weight: 600; font-size: 14px; }
+.notify-row .small { margin: 2px 0 0; }
+.notify-row select, .notify-row input[type="time"] { width: auto; height: 34px; padding: 0 8px; font-size: 14px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--ink); }
+.notify-row select:disabled, .notify-row input:disabled { opacity: 0.45; }
+.switch { position: relative; width: 44px; height: 26px; border-radius: 999px; border: 0; padding: 0; background: var(--line-2); cursor: pointer; transition: background 150ms ease; flex: none; }
+.switch span { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.3); transition: transform 150ms ease; }
+.switch.is-on { background: var(--accent); }
+.switch.is-on span { transform: translateX(18px); }
+
+/* ---------- Wrap up today ---------- */
+.review-all { width: 100%; justify-content: center; margin-bottom: 12px; }
+.review-list-moves { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.review-row { padding: 10px 12px; border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.review-title { display: flex; align-items: baseline; gap: 8px; border: 0; background: none; padding: 0; color: var(--ink); font-size: 14px; font-weight: 500; text-align: left; cursor: pointer; }
+.review-title .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--area, var(--ink-3)); flex: none; transform: translateY(-1px); }
+.review-moves { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+@media (max-width: 959px) {
+  .notify-name, .review-title { font-size: 13px; }
+  .notify-status { font-size: 13px; }
+  .notify-row { padding: 9px 10px; gap: 8px; }
+  .notify-row select, .notify-row input[type="time"] { font-size: 16px; height: 32px; }
+}
+/* Notification rows: words on top, the time and switch on one line under them */
+.notify-row { grid-template-columns: 1fr auto; grid-template-areas: "text text" "pick switch"; row-gap: 8px; }
+.notify-row > div { grid-area: text; }
+.notify-row > select, .notify-row > input { grid-area: pick; justify-self: start; }
+.notify-row > .switch { grid-area: switch; }
+.review-moves { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.review-moves::-webkit-scrollbar { display: none; }

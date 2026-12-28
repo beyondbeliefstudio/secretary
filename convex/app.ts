@@ -15,7 +15,8 @@ import {
   nyNow,
   openTodos,
 } from "./lib";
-import { recurrence, step } from "./schema";
+import { notify, recurrence, step } from "./schema";
+import { getNotify } from "./notify";
 import { canTranscribe, transcribe } from "./transcribe";
 import type { Proposal, Where } from "./inbox";
 
@@ -367,6 +368,70 @@ export const removeName = mutation({
   handler: async (ctx, a) => {
     assertKey(a.key);
     await ctx.db.delete(a.id);
+  },
+});
+
+// ---------- Notifications ----------
+
+export const pushInfo = query({
+  args: { key },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    const keys = await ctx.db.query("push_keys").first();
+    const subs = await ctx.db.query("push_subs").take(20);
+    return { publicKey: keys?.public_key ?? null, devices: subs.map((s) => ({ endpoint: s.endpoint, device: s.device })), notify: await getNotify(ctx) };
+  },
+});
+
+/** The public key the browser needs to subscribe; made on first use. */
+export const pushKey = action({
+  args: { key },
+  handler: async (ctx, a): Promise<string> => {
+    assertKey(a.key);
+    return await ctx.runAction(internal.webpush.ensureKeys, {});
+  },
+});
+
+export const subscribePush = mutation({
+  args: { key, endpoint: v.string(), p256dh: v.string(), auth: v.string(), device: v.string() },
+  handler: async (ctx, { key: k, ...s }) => {
+    assertKey(k);
+    const have = await ctx.db
+      .query("push_subs")
+      .withIndex("by_endpoint", (q) => q.eq("endpoint", s.endpoint))
+      .first();
+    if (have) await ctx.db.patch(have._id, { p256dh: s.p256dh, auth: s.auth, device: s.device });
+    else await ctx.db.insert("push_subs", { ...s, created_at: new Date().toISOString() });
+  },
+});
+
+export const unsubscribePush = mutation({
+  args: { key, endpoint: v.string() },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    const have = await ctx.db
+      .query("push_subs")
+      .withIndex("by_endpoint", (q) => q.eq("endpoint", a.endpoint))
+      .first();
+    if (have) await ctx.db.delete(have._id);
+  },
+});
+
+export const saveNotify = mutation({
+  args: { key, notify },
+  handler: async (ctx, a) => {
+    assertKey(a.key);
+    const row = await ctx.db.query("settings").first();
+    if (row) await ctx.db.patch(row._id, { notify: a.notify });
+    else await ctx.db.insert("settings", { ...DEFAULT_SETTINGS, notify: a.notify });
+  },
+});
+
+export const testPush = action({
+  args: { key },
+  handler: async (ctx, a): Promise<number> => {
+    assertKey(a.key);
+    return await ctx.runAction(internal.webpush.deliver, { title: "Secretary", body: "Notifications are on. You'll hear from me before timed tasks, at night, and when things slip.", url: "/#today", tag: "test" });
   },
 });
 
