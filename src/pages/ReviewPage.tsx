@@ -25,8 +25,8 @@ function ReviewRow({ task }: { task: Todo }) {
   return (
     <li className="review-row" style={areaStyle(area.color)}>
       <button className="review-title" onClick={() => openTask(task._id)}>
-        <span className="dot" aria-hidden="true" />
         <span>{task.title}</span>
+        <span className="area-tag">{area.name}</span>
       </button>
       <div className="review-moves">
         <button className="chip chip-sm" onClick={() => move(q.tomorrow)}>

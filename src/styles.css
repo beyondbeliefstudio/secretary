@@ -721,3 +721,48 @@ select, .inline-fields input, .field-row > input, .field-stack > textarea, .area
 .notify-row > .switch { grid-area: switch; }
 .review-moves { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .review-moves::-webkit-scrollbar { display: none; }
+
+/* A boxed list of tasks (Top 3), matching the category groups */
+.task-card { border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; margin-top: 8px; }
+.task-card .task-row { margin: 0; padding: 11px 12px; }
+.task-card .task-row:hover { border-radius: 0; }
+.task-card .task-row.is-focus { background: none; }
+@media (max-width: 959px) { .task-card .task-row { padding: 8px 10px; } }
+
+/* ---------- One color job: category tags ----------
+   Categories are the only colored thing on a task. Checkboxes, dates and marks stay neutral. */
+.area-tag {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 6px; white-space: nowrap;
+  font-size: 11.5px; font-weight: 600; letter-spacing: 0.01em;
+  color: var(--area-ink, var(--ink-2)); background: color-mix(in srgb, var(--area, var(--ink-3)) 15%, transparent);
+}
+.area-group-head .area-tag { height: 20px; font-size: 11.5px; }
+.review-title { align-items: center; flex-wrap: wrap; }
+
+.check { border-color: color-mix(in srgb, var(--ink-3) 80%, transparent); }
+.check:hover { background: var(--hover, var(--surface-2)); }
+.check:hover svg { stroke: var(--ink-3); }
+.check.is-checked { background: var(--accent); border-color: var(--accent); }
+
+.meta-amber { color: var(--ink-2); font-weight: 600; }
+.prio { color: var(--ink-2); background: var(--surface-2); }
+.section-title .icon { color: var(--ink-3); }
+.progress span { background: var(--ink-2); }
+@media (max-width: 959px) { .area-tag { font-size: 10.5px; height: 17px; padding: 0 6px; } }
+
+/* ---------- Row alignment ----------
+   The first line of every row (checkbox, title, priority, time estimate) shares one line height,
+   so a one-line title sits dead center on its checkbox. */
+.task-row { --row-line: 22px; align-items: flex-start; }
+.task-title { line-height: var(--row-line); }
+.task-row .check { margin-top: 0; }
+.task-row .est { line-height: var(--row-line); margin-top: 0; }
+.task-row .prio { margin-top: calc((var(--row-line) - 20px) / 2); }
+.task-meta { align-items: center; row-gap: 4px; }
+.task-meta .meta { line-height: 18px; }
+.task-main { gap: 2px; }
+@media (max-width: 959px) {
+  .task-row { --row-line: 19px; }
+  .task-row .prio { width: 18px; height: 18px; margin-top: 0.5px; }
+  .task-title { line-height: var(--row-line); }
+}

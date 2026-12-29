@@ -11,8 +11,7 @@ export default function AreaGroups({ tasks, showWhen = false }: { tasks: Todo[];
       {groups.map((g) => (
         <div key={g.area.key} className="area-group" style={areaStyle(g.area.color)}>
           <p className="area-group-head">
-            <span className="dot" aria-hidden="true" />
-            {g.area.name}
+            <span className="area-tag">{g.area.name}</span>
             <span className="area-group-count">{g.items.length}</span>
           </p>
           <ul className="task-list">

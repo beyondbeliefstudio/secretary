@@ -89,12 +89,7 @@ export default function TaskRow({
               {clock(task.due_time)}
             </span>
           )}
-          {showArea && (
-            <span className="meta">
-              <span className="dot" aria-hidden="true" />
-              {area.name}
-            </span>
-          )}
+          {showArea && <span className="area-tag">{area.name}</span>}
           {showWhen && task.when && <span className="meta">{friendlyDay(task.when, today)}</span>}
           {task.due && !task.due_time && (
             <span className={`meta${overdue ? " meta-red" : dueToday ? " meta-amber" : ""}`}>
@@ -114,7 +109,6 @@ export default function TaskRow({
             </span>
           )}
           {task.pushed >= 2 && !done && <span className="meta meta-amber">Moved {task.pushed}x</span>}
-          {task.notes && <span className="meta meta-quiet">{task.notes.split("\n")[0].slice(0, 60)}</span>}
         </span>
       </div>
       {task.priority === "high" && !done && (

@@ -83,15 +83,16 @@ export default function TodayPage({ go }: { go: (r: string) => void }) {
 
       {focus.length > 0 && (
         <Section title={<><Icon name="star" size={15} fill /> Top 3</>}>
-          <ul className="task-list">
-            {focus.map((t, i) => (
-              <TaskRow key={t._id} task={t} index={i} />
+          <ul className="task-list task-card">
+            {focus.map((t) => (
+              <TaskRow key={t._id} task={t} />
             ))}
           </ul>
+          {rest.length === 0 && <QuickAdd placeholder="Add to today" when={today} />}
         </Section>
       )}
 
-      {(rest.length > 0 || focus.length > 0) && (
+      {rest.length > 0 && (
         <Section title={focus.length ? "Also today" : "Today"} count={rest.length}>
           <AreaGroups tasks={rest} />
           <QuickAdd placeholder="Add to today" when={today} />
