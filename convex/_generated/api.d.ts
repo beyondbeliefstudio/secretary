@@ -18,9 +18,11 @@ import type * as http from "../http.js";
 import type * as inbox from "../inbox.js";
 import type * as lib from "../lib.js";
 import type * as mcpserver from "../mcpserver.js";
+import type * as notify from "../notify.js";
 import type * as planner from "../planner.js";
 import type * as prompts from "../prompts.js";
 import type * as transcribe from "../transcribe.js";
+import type * as webpush from "../webpush.js";
 
 import type {
   ApiFromModules,
@@ -39,9 +41,11 @@ declare const fullApi: ApiFromModules<{
   inbox: typeof inbox;
   lib: typeof lib;
   mcpserver: typeof mcpserver;
+  notify: typeof notify;
   planner: typeof planner;
   prompts: typeof prompts;
   transcribe: typeof transcribe;
+  webpush: typeof webpush;
 }>;
 
 /**
