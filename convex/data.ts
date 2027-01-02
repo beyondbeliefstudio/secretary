@@ -66,7 +66,13 @@ function editPatch(t: Doc<"todos">, e: Record<string, any>, today: string, areaN
   else if (e.when === "none") { Object.assign(patch, { someday: false, when: undefined, focus: false }); said.push("cleared the day"); }
   else if (isDate(e.when)) { const d = e.when < today ? today : e.when; Object.assign(patch, { someday: false, when: d, when_by: "chris" }); if (d !== t.when) said.push(`set for ${shortDay(d, today)}`); }
   if (e.due === "none") { patch.due = undefined; said.push("removed the deadline"); }
-  else if (isDate(e.due)) { patch.due = e.due; said.push(`due ${shortDay(e.due, today)}`); }
+  else if (isDate(e.due)) {
+    patch.due = e.due;
+    said.push(`due ${shortDay(e.due, today)}`);
+    // A due date also schedules the task, unless it's planned for an earlier day already
+    const w = "when" in patch ? (patch.when as string | undefined) : t.someday ? undefined : t.when;
+    if (!patch.someday && (!w || w > e.due)) { const d = e.due < today ? today : e.due; Object.assign(patch, { someday: false, when: d, when_by: "chris" }); said.push(`set for ${shortDay(d, today)}`); }
+  }
   if (e.due_time === "none") { patch.due_time = undefined; said.push("removed the time"); }
   else if (isTime(e.due_time)) { patch.due_time = e.due_time; said.push(`at ${clock12(e.due_time)}`); }
   if (typeof e.estimate === "number" && e.estimate > 0 && Math.round(e.estimate) !== t.estimate) { patch.estimate = Math.round(e.estimate); said.push(`about ${patch.estimate} min`); }
@@ -131,6 +137,7 @@ async function applyItems(ctx: MutationCtx, today: string, items: Item[]) {
       case "task": {
         const a = area(it.area);
         const w = whenFields(it.when, today);
+        if (!w.someday && !w.when && isDate(it.due)) Object.assign(w, { when: it.due < today ? today : it.due, when_by: "chris" as const });
         const rec = it.recurrence as { every?: string; weekdays?: number[] | null; monthday?: number | null } | null;
         const steps = Array.isArray(it.steps) ? (it.steps as unknown[]).filter((x): x is string => typeof x === "string") : [];
         await ctx.db.insert(

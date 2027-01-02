@@ -766,3 +766,12 @@ select, .inline-fields input, .field-row > input, .field-stack > textarea, .area
   .task-row .prio { width: 18px; height: 18px; margin-top: 0.5px; }
   .task-title { line-height: var(--row-line); }
 }
+
+/* Field hints in the task editor */
+.field-hint { margin-left: 6px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--ink-3); opacity: 0.8; }
+.field-warn { margin: 6px 0 0; font-size: 12.5px; color: var(--red); }
+/* The editor never grows wider than the screen */
+.editor { grid-template-columns: minmax(0, 1fr); }
+.sheet { overflow-x: hidden; }
+.field-grid > * { min-width: 0; }
+.field-grid select { width: 100%; }

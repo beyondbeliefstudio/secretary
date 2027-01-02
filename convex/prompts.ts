@@ -20,7 +20,7 @@ DATES (resolve against the current date in the user message; YYYY-MM-DD):
 - "Someday", "eventually", "at some point" = "someday".
 - Otherwise null. Tasks with no day land in his inbox, where you will ask him when to do them, so do not guess a day.
 - due = a real deadline ("by Friday", "due the 15th", "before Christmas"). A task with a specific time ("call at 2pm tomorrow") gets when and due as that day and due_time "14:00".
-- "This week" with no day: when = null, due = Friday.
+- "This week" with no day: when = null, due = Friday. A task with a due date and no day is scheduled on its due date automatically, so set when yourself only if he says an earlier day to do it.
 
 OTHER FIELDS:
 - estimate: minutes. 5 trivial, 15 quick, 30 small, 60 medium, 120 big.

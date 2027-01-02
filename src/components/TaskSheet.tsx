@@ -82,6 +82,14 @@ function Editor({ task }: { task: Todo }) {
   const steps = task.steps ?? [];
 
   const save = (patch: Omit<Parameters<typeof update>[0], "key" | "id">) => void update({ key, id, ...patch });
+  // A due date also schedules the task, unless it's already planned for an earlier day
+  const setDue = (due: string | null) => {
+    const w = task.someday ? "someday" : task.when ?? null;
+    if (due && (!w || w === "someday" || w > due)) {
+      save({ due, when: due < today ? today : due });
+      toast(`Due ${friendlyDay(due, today)}, so it's on your list for then too`);
+    } else save({ due });
+  };
   const when = task.someday ? "someday" : task.when ?? null;
   const repeatValue = !task.recurrence
     ? "none"
@@ -124,7 +132,9 @@ function Editor({ task }: { task: Todo }) {
 
       <div className="editor-body">
         <div className="field-row">
-          <span className="field-label">When</span>
+          <span className="field-label">
+            When <span className="field-hint">the day you'll work on it</span>
+          </span>
           <div className="chips">
             <Chip on={when === q.today || (!!when && when !== "someday" && when < today)} onClick={() => save({ when: q.today })}>
               Today
@@ -150,12 +160,17 @@ function Editor({ task }: { task: Todo }) {
               <input type="date" value={when && when !== "someday" ? when : ""} onChange={(e) => e.target.value && save({ when: e.target.value })} />
             </label>
           </div>
+          {task.due && when && when !== "someday" && when > task.due && (
+            <p className="field-warn">That's after it's due ({friendlyDay(task.due, today)}). Move it earlier, or change the due date.</p>
+          )}
         </div>
 
         <div className="field-row">
-          <span className="field-label">Deadline</span>
+          <span className="field-label">
+            Due by <span className="field-hint">the day it has to be done</span>
+          </span>
           <div className="inline-fields">
-            <input type="date" value={task.due ?? ""} onChange={(e) => save({ due: e.target.value || null })} aria-label="Deadline date" />
+            <input type="date" value={task.due ?? ""} onChange={(e) => setDue(e.target.value || null)} aria-label="Due date" />
             <input type="time" value={task.due_time ?? ""} onChange={(e) => save({ due_time: e.target.value || null })} aria-label="Time" />
             {(task.due || task.due_time) && (
               <button className="link-btn" onClick={() => save({ due: null, due_time: null })}>
